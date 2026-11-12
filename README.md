@@ -7,9 +7,9 @@
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
 </p>
 
-# ⚡ Synaptiq — Autonomous AI Sales Outreach Engine
+# ⚡ Synaptiq: Autonomous AI Sales Outreach Engine
 
-> **A full-stack, multi-channel sales automation platform that builds AI agents, designs workflow DAGs, sends hyper-personalized emails, detects replies, handles objections via WhatsApp, and makes autonomous AI phone calls — all from a single dashboard.**
+> **A full-stack, multi-channel sales automation platform that builds AI agents, designs workflow DAGs, sends hyper-personalized emails, detects replies, handles objections via WhatsApp, and makes autonomous AI phone calls, all from a single dashboard.**
 
 **🔗 Live Demo:** [synaptiq-frontend.onrender.com](https://synaptiq-frontend.onrender.com)
 **📦 Backend API:** [synaptiq-backend.onrender.com](https://synaptiq-backend-6may.onrender.com)
