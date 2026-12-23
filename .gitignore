@@ -34,7 +34,7 @@ yarn-error.log*
 .env
 .env.local
 .env.*
-chronoreach-backend/.env
+!.env.example
 # vercel
 .vercel
 
@@ -46,9 +46,13 @@ next-env.d.ts
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+.pytest_cache/
+.ruff_cache/
 
 # sqlite
 *.db
+*.db-*
 
 # temp files
 ~$*

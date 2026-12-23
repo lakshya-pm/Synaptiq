@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=8.4
+pytest-asyncio>=1.2
+aiosmtpd>=1.4.6
+ruff>=0.14
+pip-audit>=2.9

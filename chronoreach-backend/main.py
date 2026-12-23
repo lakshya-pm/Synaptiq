@@ -1,59 +1,63 @@
-import os
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-import database
-
+"""Synaptiq API. Run with `uvicorn main:app`."""
 import asyncio
+import contextlib
+import datetime as dt
+import logging
 
-scheduler = AsyncIOScheduler(timezone=os.getenv("TZ", "Asia/Kolkata"))
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Initialize DB (creates WAL mode + tables)
-    await database.init_db()
-    # Start the scheduler
-    scheduler.start()
-    # Start Gmail inbox monitor (reply detection)
-    from services.inbox_monitor import inbox_monitor_loop
-    monitor_task = asyncio.create_task(inbox_monitor_loop())
-    # Start WhatsApp reply poller (replaces webhook dependency)
-    from services.whatsapp_poller import whatsapp_poller_loop
-    wa_poller_task = asyncio.create_task(whatsapp_poller_loop())
+from app import worker
+from app.api import auth, campaigns, inbox, leads, public, settings
+from app.config import get_settings
+from app.db import SessionLocal, engine
+from app.models import utcnow
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logger = logging.getLogger("synaptiq")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(worker.run()) if get_settings().run_worker else None
     yield
-    # Shutdown
-    monitor_task.cancel()
-    wa_poller_task.cancel()
-    scheduler.shutdown()
+    if task:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    await engine.dispose()
 
-app = FastAPI(title="ChronoReach API", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+docs = None if get_settings().is_production else "/docs"
+app = FastAPI(title="Synaptiq", lifespan=lifespan, docs_url=docs, redoc_url=None,
+              openapi_url="/openapi.json" if docs else None)
+for module in (auth, campaigns, inbox, leads, public, settings):
+    app.include_router(module.router)
 
-from routers import leads, workflows, campaigns, preflight, copilot, monitor, clawbot, cal, persona, autopsy, track, simulate, calls, context
 
-app.include_router(leads.router)
-app.include_router(workflows.router)
-app.include_router(campaigns.router)
-app.include_router(preflight.router)
-app.include_router(copilot.router)
-app.include_router(monitor.router)
-app.include_router(clawbot.router)
-app.include_router(cal.router)
-app.include_router(persona.router)
-app.include_router(autopsy.router)
-app.include_router(track.router)
-app.include_router(simulate.router)
-app.include_router(calls.router)
-app.include_router(context.router)
+@app.exception_handler(RequestValidationError)
+async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """One readable sentence instead of pydantic's internal structure."""
+    first = exc.errors()[0]
+    field = str(first["loc"][-1]).replace("_", " ").capitalize() if first["loc"] else "Input"
+    message = first["msg"].removeprefix("Value error, ")
+    return JSONResponse({"detail": message if first["type"] == "value_error" and "@" not in message
+                         else f"{field}: {message}"}, status_code=422)
 
-@app.get("/")
-def read_root():
-    return {"status": "ChronoReach API is running"}
+
+@app.exception_handler(Exception)
+async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
+
+
+@app.get("/api/health", tags=["health"])
+async def health() -> dict:
+    async with SessionLocal() as db:
+        await db.execute(text("SELECT 1"))
+    if get_settings().run_worker and worker.last_tick and utcnow() - worker.last_tick > dt.timedelta(minutes=10):
+        raise HTTPException(503, "The background worker has stopped.")
+    return {"status": "ok"}
