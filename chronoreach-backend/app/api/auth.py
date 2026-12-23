@@ -9,6 +9,7 @@ from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
+from app.agent.timing import is_timezone
 from app.config import get_settings
 from app.deps import COOKIE, CurrentUser, CurrentWorkspace, Db, RateLimit
 from app.models import ResetToken, User, UserSession, Workspace, utcnow
@@ -29,6 +30,7 @@ class SignUp(BaseModel):
     email: EmailStr
     password: Password
     company: str = Field(default="", max_length=120)
+    timezone: str = Field(default="", max_length=64)
 
 
 class SignIn(BaseModel):
@@ -80,6 +82,8 @@ async def sign_up(body: SignUp, db: Db, response: Response) -> dict:
         raise HTTPException(409, "An account with this email already exists. Sign in instead.")
     company = body.company.strip()
     ws = Workspace(name=company or f"{body.name}'s workspace", sender_name=body.name, company_name=company)
+    if is_timezone(body.timezone):
+        ws.timezone = body.timezone
     db.add(ws)
     await db.flush()
     user = User(workspace_id=ws.id, email=email, name=body.name,

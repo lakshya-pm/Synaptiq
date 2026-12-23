@@ -1,12 +1,12 @@
 import asyncio
 import re
 from typing import Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from sqlalchemy import select
 
+from app.agent.timing import is_timezone
 from app.deps import CurrentUser, CurrentWorkspace, Db, RateLimit
 from app.models import Campaign, utcnow
 from app.security import encrypt
@@ -48,10 +48,8 @@ class Profile(BaseModel):
     @field_validator("timezone")
     @classmethod
     def _zone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError("Unknown time zone") from exc
+        if not is_timezone(value):
+            raise ValueError("Unknown time zone")
         return value
 
     @field_validator("calendar_url")

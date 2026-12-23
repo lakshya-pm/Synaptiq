@@ -43,7 +43,8 @@ async def owned(db: AsyncSession, model, id_: int, ws: Workspace):
 
 
 def client_ip(request: Request) -> str:
-    # The last hop is added by the nearest proxy, so it cannot be forged by the visitor
+    # Set by our own web server. Someone calling the API directly could make it up, which is why failed sign-ins
+    # are also counted per account, in the database.
     forwarded = request.headers.get("x-synaptiq-client-ip") or request.headers.get("x-forwarded-for", "")
     return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
 

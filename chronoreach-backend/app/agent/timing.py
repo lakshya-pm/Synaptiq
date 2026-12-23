@@ -1,9 +1,13 @@
 """When an email may go out."""
 import datetime as dt
 import random
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, available_timezones
 
 from app.models import Workspace
+
+
+def is_timezone(name: str) -> bool:
+    return name in available_timezones()
 
 
 def in_window(ws: Workspace, at: dt.datetime) -> bool:
