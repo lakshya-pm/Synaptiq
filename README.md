@@ -11,6 +11,10 @@
 
 > **A full-stack, multi-channel sales automation platform that builds AI agents, designs workflow DAGs, sends hyper-personalized emails, detects replies, handles objections via WhatsApp, and makes autonomous AI phone calls, all from a single dashboard.**
 
+[![Demo: upload a file, watch leads move through the workflow, change it halfway, answer a reply](https://github.com/lakshya-pm/Synaptiq/raw/production-ready/docs/images/demo.gif)](https://github.com/lakshya-pm/Synaptiq/blob/production-ready/docs/demo.mp4)
+
+*The new version in a practice run, at double speed, with made-up leads. It will replace the live demo below soon. [Full video](https://github.com/lakshya-pm/Synaptiq/blob/production-ready/docs/demo.mp4)*
+
 **🔗 Live Demo:** [synaptiq-frontend.onrender.com](https://synaptiq-frontend.onrender.com)
 **📦 Backend API:** [synaptiq-backend.onrender.com](https://synaptiq-backend-6may.onrender.com)
 
