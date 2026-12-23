@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Choice } from "@/components/ui/choice";
 import { Notice } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
 import { count } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
+import { missingForLive } from "@/lib/live";
 import type { CampaignDetail } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 type Props = {
   campaign: CampaignDetail;
@@ -27,13 +28,7 @@ export function Approval({ campaign, wantsLive, busy, onApprove }: Props) {
   const emails = campaign.plan?.length ?? 0;
   const days = Math.round((campaign.plan ?? []).reduce((sum, p) => sum + p.wait_hours, 0) / 24);
 
-  const missing = me
-    ? [
-        !me.outbound && "sending to be switched on for this server",
-        !me.mailbox_connected && "your mailbox",
-        !me.postal_address && "your business's postal address, which every sales email must show",
-      ].filter((x) => typeof x === "string")
-    : [];
+  const missing = me ? missingForLive(me) : [];
   const blocked = live && missing.length > 0;
 
   return (
@@ -51,12 +46,14 @@ export function Approval({ campaign, wantsLive, busy, onApprove }: Props) {
       <fieldset className="mt-5 grid gap-3 sm:grid-cols-2">
         <legend className="sr-only">How to run it</legend>
         <Choice
+          name="mode"
           checked={!live}
           onSelect={() => setLive(false)}
           title="Practice run"
           text="Nothing is sent. A day passes in seconds and made-up replies come in, so you see how it goes."
         />
         <Choice
+          name="mode"
           checked={live}
           disabled={me?.demo}
           onSelect={() => setLive(true)}
@@ -87,25 +84,5 @@ export function Approval({ campaign, wantsLive, busy, onApprove }: Props) {
         {live ? "Approve and send" : "Start the practice run"}
       </Button>
     </Card>
-  );
-}
-
-type ChoiceProps = { checked: boolean; disabled?: boolean; onSelect: () => void; title: string; text: string };
-
-function Choice({ checked, disabled, onSelect, title, text }: ChoiceProps) {
-  return (
-    <label
-      className={cn(
-        "flex cursor-pointer gap-3 rounded-lg border p-4 text-sm has-focus-visible:ring-2 has-focus-visible:ring-primary",
-        checked && "border-primary bg-accent/60",
-        disabled && "cursor-not-allowed opacity-60",
-      )}
-    >
-      <input type="radio" name="mode" checked={checked} disabled={disabled} onChange={onSelect} className="mt-0.5 accent-primary" />
-      <span>
-        <span className="font-medium">{title}</span>
-        <span className="mt-0.5 block text-muted-foreground">{text}</span>
-      </span>
-    </label>
   );
 }

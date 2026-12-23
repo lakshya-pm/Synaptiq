@@ -164,6 +164,8 @@ class Campaign(Base):
     guidance: Mapped[str] = mapped_column(Text, default="")
     # [{"wait_hours": 0, "purpose": "..."}, ...], one entry per email
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
+    # Start without waiting for an approval: "" (ask first) | practice | live. Cleared once it has been used.
+    autopilot: Mapped[str] = mapped_column(String(8), default="")
     # The agent answers replies by itself when it is sure of the answer
     auto_reply: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[dt.datetime] = mapped_column(UTCDateTime, default=utcnow)

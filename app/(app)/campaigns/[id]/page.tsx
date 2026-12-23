@@ -22,14 +22,18 @@ import { useAction } from "@/lib/hooks";
 import type { CampaignDetail } from "@/lib/types";
 
 /** While the agent works the page follows along. A real campaign takes days, so that one is checked less often. */
-const pace = (c?: CampaignDetail) =>
-  c?.status === "preparing" || (c?.status === "running" && c.simulated) ? 1_500 : 10_000;
+const pace = (c: CampaignDetail) =>
+  c.status === "preparing" || (c.status === "running" && c.simulated) ? 1_500 : 10_000;
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const path = `/campaigns/${id}`;
-  const { data: campaign, error, mutate } = useSWR<CampaignDetail>(path, load, { refreshInterval: pace });
+  const [refreshInterval, setRefreshInterval] = useState(1_500);
+  const { data: campaign, error, mutate } = useSWR<CampaignDetail>(path, load, {
+    refreshInterval,
+    onSuccess: (latest) => setRefreshInterval(pace(latest)),
+  });
   const { mutate: mutateAny } = useSWRConfig();
   const { busy, run } = useAction();
   const [open, setOpen] = useState<number | null>(null);
@@ -108,7 +112,7 @@ export default function CampaignPage() {
           {campaign.status === "paused" && campaign.pause_reason && (
             <Notice tone="bad">I stopped because of a problem: {campaign.pause_reason}</Notice>
           )}
-          {campaign.status === "preparing" && <Preparing campaign={campaign} />}
+          {campaign.status === "preparing" && <Preparing campaign={campaign} busy={busy} onAskFirst={() => act("ask-first")} />}
           {campaign.status === "review" && (
             <Approval
               key={String(wantsLive)}
@@ -135,7 +139,9 @@ export default function CampaignPage() {
   );
 }
 
-function Preparing({ campaign }: { campaign: CampaignDetail }) {
+type PreparingProps = { campaign: CampaignDetail; busy: boolean; onAskFirst: () => void };
+
+function Preparing({ campaign, busy, onAskFirst }: PreparingProps) {
   const { leads, preparing } = campaign.stats;
   const done = leads - preparing;
   return (
@@ -144,8 +150,8 @@ function Preparing({ campaign }: { campaign: CampaignDetail }) {
         {campaign.plan ? `Working on lead ${Math.min(done + 1, leads)} of ${leads}` : "Planning the emails"}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        I look at who each person is, decide whether they fit, and write their emails. You can leave this page. Nothing is
-        sent without your approval.
+        I look at who each person is, decide whether they fit, and write their emails. You can leave this page.{" "}
+        {!campaign.autopilot && "Nothing is sent without your approval."}
       </p>
       <div
         role="progressbar"
@@ -159,6 +165,17 @@ function Preparing({ campaign }: { campaign: CampaignDetail }) {
           style={{ width: `${Math.max(3, (done / leads) * 100)}%` }}
         />
       </div>
+      {campaign.autopilot && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
+          <p>
+            <span className="font-medium">Autopilot is on.</span>{" "}
+            {campaign.autopilot === "live" ? "I start sending as soon as this is done." : "The practice run starts right after this."}
+          </p>
+          <Button variant="outline" size="sm" onClick={onAskFirst} disabled={busy}>
+            Ask me first instead
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

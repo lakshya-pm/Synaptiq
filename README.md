@@ -3,7 +3,8 @@
 **Upload a spreadsheet of leads. One AI agent does the outreach.**
 
 It cleans the file, researches each person, decides who fits, writes every email and stops for a single approval. Then it
-sends from your own mailbox, follows up, and answers the replies it is sure about. The rest it brings to you.
+sends from your own mailbox, follows up, and answers the replies it is sure about. The rest it brings to you. Switch on
+autopilot and it skips the approval too: upload a file, and the next thing you see is replies.
 
 [![CI](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml)
 
@@ -77,6 +78,9 @@ Some decisions worth knowing about:
 - **Safety is in code, not in the prompt.** Opt-outs are recognised by rules, without AI. An automatic answer containing a
   price, number or link that the customer never provided is held back for a person. After three automatic answers the agent
   hands over.
+- **Autopilot has stricter checks, not fewer.** Poor fits are left out. An email with a price, number or link that the
+  customer never provided goes back to the AI once, and is held back if it is still wrong. Templates are never sent
+  unread. Working hours, pacing and the daily limit apply as always.
 - **AI can be missing.** If one provider fails the next one is used, and without any the agent falls back to honest
   templates and leaves replies to you.
 - **Simulation is the same code.** Only the last step differs: the email is not delivered and a scripted lead answers. So

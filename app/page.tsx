@@ -21,8 +21,8 @@ const STEPS = [
     text: "A first email and follow-ups for each person, using what your spreadsheet says about them.",
   },
   {
-    title: "You approve once",
-    text: "Read any email, change it, or say “make them shorter”. Nothing is sent until you press the button.",
+    title: "You approve, or let it fly",
+    text: "Read any email, change it, or say “make them shorter”, then approve once. Or switch on autopilot and skip this step.",
   },
   {
     title: "It sends and follows up",
@@ -35,7 +35,7 @@ const STEPS = [
 ];
 
 const LIMITS = [
-  { icon: ShieldCheck, text: "It never sends anything before you approve the campaign." },
+  { icon: ShieldCheck, text: "It never sends anything before you approve, unless you switch on autopilot yourself." },
   { icon: MailX, text: "It never writes again to someone who asked to stop, even if they are in your next file." },
   { icon: Hand, text: "It never answers with a price, number or link you did not give it. It asks you instead." },
   { icon: Ban, text: "It never sends the same email twice, even if the server restarts halfway." },

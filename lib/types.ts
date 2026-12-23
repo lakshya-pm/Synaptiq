@@ -28,6 +28,7 @@ export type Campaign = {
   brief: string;
   plan: { wait_hours: number; purpose: string }[] | null;
   auto_reply: boolean;
+  autopilot: "" | "practice" | "live";
   created_at: string;
   stats: Stats;
 };

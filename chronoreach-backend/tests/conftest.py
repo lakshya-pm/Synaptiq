@@ -79,8 +79,9 @@ def ai(monkeypatch):
     return fake
 
 
-async def upload(client, csv: str = CSV, brief: str = BRIEF, name: str = "leads.csv"):
-    return await client.post("/api/campaigns", files={"file": (name, csv.encode())}, data={"brief": brief})
+async def upload(client, csv: str = CSV, brief: str = BRIEF, name: str = "leads.csv", autopilot: str = ""):
+    return await client.post("/api/campaigns", files={"file": (name, csv.encode())},
+                             data={"brief": brief, "autopilot": autopilot})
 
 
 async def prepared(client, csv: str = CSV, brief: str = BRIEF) -> dict:

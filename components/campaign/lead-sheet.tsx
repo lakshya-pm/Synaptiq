@@ -48,6 +48,7 @@ export function LeadSheet({ campaign, lead, onClose, onChange }: Props) {
               </p>
             )}
             {lead.note && <p className="text-muted-foreground">{lead.note}</p>}
+            {!lead.note && !lead.fit_reason && <p className="text-muted-foreground">Part of this campaign.</p>}
           </div>
           {canInclude && (
             <Button size="sm" onClick={() => move("include")} disabled={busy}>

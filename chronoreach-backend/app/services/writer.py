@@ -1,5 +1,6 @@
 """Every decision the agent asks a language model to make, and the honest fallback for each."""
 import re
+from collections.abc import Sequence
 from typing import Literal
 
 import httpx
@@ -225,12 +226,22 @@ async def work_on_lead(db: AsyncSession, ws: Workspace, campaign: Campaign, lead
         "recent news, link it naturally to the offer.",
         tone(ws.persona), campaign.guidance and f"The customer also asked: {campaign.guidance}",
         _about_sender(ws, campaign), _about_lead(lead)]))
-    result = await llm.ask(db, ws.id, RULES, prompt, LeadWork)
     count = len(campaign.plan)
-    if result and len(result.emails) >= count and \
-            not any(has_placeholder(f"{e.subject}\n{e.body}") for e in result.emails[:count]):
+    best, problem = None, ""
+    for _ in range(2):  # the agent gets one chance to correct itself
+        again = problem and f"\n\nYour last try was refused: {problem}. " \
+            "Use only numbers and links from the facts above."
+        result = await llm.ask(db, ws.id, RULES, prompt + again, LeadWork)
+        if not result or len(result.emails) < count:
+            break
         result.emails = result.emails[:count]
-        return result, "ai"
+        problem = problem_with(ws, campaign, lead, result.emails)
+        if not any(has_placeholder(f"{e.subject}\n{e.body}") for e in result.emails):
+            best = result
+        if not problem:
+            break
+    if best:
+        return best, "ai"
     return LeadWork(fit="medium", fit_reason="", emails=template_emails(ws, campaign, lead)), "template"
 
 
@@ -296,6 +307,21 @@ def makes_something_up(answer: str, ours: str, theirs: str) -> bool:
     price = rf"(?:[$€£₹¥]|\b{code}\.?)\s?\d[\d,.]*|\d[\d,.]*\s?(?:%|percent|[$€£₹]|{code})"
     prices = numbers(" ".join(re.findall(price, text, re.IGNORECASE)))
     return bool(prices - numbers(ours) or numbers(text) - numbers(f"{ours} {theirs}"))
+
+
+def problem_with(ws: Workspace, campaign: Campaign, lead: Lead, emails: Sequence[Email | Message]) -> str:
+    """Why these emails should not go out unread, or "" if they are fine."""
+    ours = "\n".join([ws.offer, campaign.brief, campaign.guidance, ws.calendar_url])
+    # Numbers from the spreadsheet and the news may be used. Links from there may not.
+    theirs = "\n".join([lead.name, lead.company, lead.title, lead.notes, lead.insight])
+    about = re.sub(r"(?:https?://|www\.)\S+", " ", theirs)
+    for msg in emails:
+        text = f"{msg.subject}\n{msg.body}"
+        if has_placeholder(text):
+            return "An email has an unfilled placeholder"
+        if makes_something_up(text, f"{ours}\n{about}", ""):
+            return "An email has a number or a link that you never gave me"
+    return ""
 
 
 async def decide_reply(db: AsyncSession, ws: Workspace, campaign: Campaign, lead: Lead, thread: list[Message],

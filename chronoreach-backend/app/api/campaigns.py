@@ -8,7 +8,7 @@ from app.agent import prepare
 from app.api.shapes import lead_out, message_out
 from app.config import get_settings
 from app.deps import CurrentWorkspace, Db, owned
-from app.models import Campaign, Enrollment, Event, Lead, Message, Suppression, Workspace, utcnow
+from app.models import Campaign, Enrollment, Event, Lead, Message, Suppression, utcnow
 from app.services import lead_import, writer
 from app.services.events import log
 
@@ -59,7 +59,8 @@ async def stats(db, campaign_ids: list[int]) -> dict[int, dict]:
 
 def _out(campaign: Campaign, numbers: dict) -> dict:
     shape = {k: getattr(campaign, k) for k in ("id", "name", "status", "pause_reason", "simulated", "brief", "guidance",
-                                               "plan", "auto_reply", "created_at", "started_at", "completed_at")}
+                                               "plan", "auto_reply", "autopilot", "created_at", "started_at",
+                                               "completed_at")}
     return {**shape, "stats": numbers}
 
 
@@ -81,12 +82,15 @@ async def create_campaign(
     brief: Annotated[str, Form(min_length=10, max_length=3000)],
     company_name: Annotated[str, Form(max_length=120)] = "",
     sender_name: Annotated[str, Form(max_length=120)] = "",
+    autopilot: Annotated[Literal["", "practice", "live"], Form()] = "",
 ) -> dict:
     """The one thing a customer has to do: hand over a file and say what it is for."""
     ws.company_name = company_name.strip() or ws.company_name
     ws.sender_name = sender_name.strip() or ws.sender_name
     if not ws.company_name or not ws.sender_name:
         raise HTTPException(400, "Tell the agent your name and your company, so the emails can say who they are from.")
+    if autopilot == "live" and (missing := prepare.missing_for_live(ws)):
+        raise HTTPException(400, f"To send for real, the agent still needs {'; '.join(missing)}.")
     busy = await db.scalar(select(func.count(Campaign.id)).where(
         Campaign.workspace_id == ws.id, Campaign.status.in_(("preparing", "review"))))
     if busy >= MAX_OPEN_CAMPAIGNS:
@@ -106,7 +110,8 @@ async def create_campaign(
     cut = max(0, len(found) - limit)
     found = dict(list(found.items())[:limit])
 
-    campaign = Campaign(workspace_id=ws.id, name=filename.rpartition(".")[0][:120] or "Campaign", brief=brief.strip())
+    campaign = Campaign(workspace_id=ws.id, name=filename.rpartition(".")[0][:120] or "Campaign", brief=brief.strip(),
+                        autopilot=autopilot)
     db.add(campaign)
     await db.flush()
     known = {x.email: x for x in await db.scalars(
@@ -204,6 +209,12 @@ async def change_lead(campaign_id: int, enrollment_id: int, action: Literal["inc
     row = await _enrollment(db, campaign, enrollment_id)
     if action == "include" and campaign.status == "review" and row.status == "skipped":
         row.status, row.note = "ready", ""
+    elif action == "include" and campaign.status in ("running", "paused") and row.status == "skipped":
+        # Including someone after the start is this lead's approval
+        row.status, row.note, row.run_at = "active", "", utcnow()
+        await db.execute(update(Message).where(
+            Message.enrollment_id == row.id, Message.kind == "sequence", Message.status == "draft")
+            .values(status="approved"))
     elif action == "exclude" and row.status == "ready":
         row.status, row.note = "skipped", "Left out by you"
     elif action == "exclude" and row.status == "active":
@@ -217,18 +228,10 @@ async def change_lead(campaign_id: int, enrollment_id: int, action: Literal["inc
     return {"status": row.status}
 
 
-def missing_for_live(ws: Workspace) -> list[str]:
-    checks = [(not ws.is_demo, "an account of your own, because the demo only simulates"),
-              (get_settings().outbound_enabled, "sending switched on for this server"),
-              (ws.mailbox_connected, "your mailbox"), (ws.postal_address, "your business's postal address"),
-              (ws.sender_name and ws.company_name, "your name and company")]
-    return [what for ok, what in checks if not ok]
-
-
 @router.post("/{campaign_id}/approve")
 async def approve(campaign_id: int, body: Approval, ws: CurrentWorkspace, db: Db) -> dict:
     campaign = await owned(db, Campaign, campaign_id, ws)
-    if body.live and (missing := missing_for_live(ws)):
+    if body.live and (missing := prepare.missing_for_live(ws)):
         raise HTTPException(400, f"To send for real, the agent still needs {'; '.join(missing)}.")
     if not await db.scalar(select(Enrollment.id).where(
             Enrollment.campaign_id == campaign.id, Enrollment.status == "ready").limit(1)):
@@ -240,6 +243,20 @@ async def approve(campaign_id: int, body: Approval, ws: CurrentWorkspace, db: Db
     campaign.simulated = not body.live
     await prepare.approve(db, campaign, body.auto_reply)
     await db.commit()
+    return await _one(db, campaign)
+
+
+@router.post("/{campaign_id}/ask-first")
+async def ask_first(campaign_id: int, ws: CurrentWorkspace, db: Db) -> dict:
+    """Switch autopilot off while the agent is still preparing."""
+    campaign = await owned(db, Campaign, campaign_id, ws)
+    if not (await db.execute(update(Campaign).where(
+            Campaign.id == campaign.id, Campaign.status == "preparing", Campaign.autopilot != "")
+            .values(autopilot=""))).rowcount:
+        raise HTTPException(409, "The campaign has already started. You can pause it.")
+    log(db, campaign, "changed", "Autopilot is off. I will ask you before anything is sent.")
+    await db.commit()
+    await db.refresh(campaign)
     return await _one(db, campaign)
 
 

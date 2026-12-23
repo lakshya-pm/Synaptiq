@@ -59,7 +59,7 @@ async def test_customers_cannot_reach_each_other(client):
         assert (await other.get("/api/inbox")).json() == []
         tries = [("GET", url), ("GET", f"{url}/events"), ("GET", f"{url}/leads/{lead['id']}"),
                  ("POST", f"{url}/approve"), ("POST", f"{url}/pause"), ("POST", f"{url}/resume"),
-                 ("POST", f"{url}/reset"), ("POST", f"{url}/instruct"), ("DELETE", url),
+                 ("POST", f"{url}/reset"), ("POST", f"{url}/ask-first"), ("POST", f"{url}/instruct"), ("DELETE", url),
                  ("POST", f"{url}/leads/{lead['id']}/exclude"), ("PUT", f"/api/messages/{message['id']}"),
                  ("POST", f"/api/inbox/{lead['id']}/answer"), ("POST", f"/api/inbox/{lead['id']}/dismiss"),
                  ("GET", f"/api/leads/{lead['lead_id']}"), ("POST", f"/api/leads/{lead['lead_id']}/unsubscribe")]

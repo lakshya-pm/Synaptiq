@@ -59,6 +59,7 @@ def upgrade() -> None:
         sa.Column("brief", sa.Text(), nullable=False),
         sa.Column("guidance", sa.Text(), nullable=False),
         sa.Column("plan", sa.JSON(none_as_null=True), nullable=True),
+        sa.Column("autopilot", sa.String(length=8), nullable=False),
         sa.Column("auto_reply", sa.Boolean(), nullable=False),
         sa.Column("created_at", app.models.UTCDateTime(timezone=True), nullable=False),
         sa.Column("started_at", app.models.UTCDateTime(timezone=True), nullable=True),

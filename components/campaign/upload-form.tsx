@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, Field } from "@/components/ui/card";
+import { Choice } from "@/components/ui/choice";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Textarea } from "@/components/ui/textarea";
 import { api, messageOf } from "@/lib/api";
 import { useMe } from "@/lib/hooks";
 import type { Campaign, Me } from "@/lib/types";
+import { missingForLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 
 const SAMPLE = {
@@ -30,6 +32,8 @@ export function UploadForm({ me }: { me: Me }) {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [autopilot, setAutopilot] = useState<Campaign["autopilot"]>("");
+  const missing = missingForLive(me);
   const needsNames = !me.company_name || !me.sender_name;
 
   async function useSample() {
@@ -49,6 +53,7 @@ export function UploadForm({ me }: { me: Me }) {
     if (!file) return setError("Add a spreadsheet first.");
     const form = new FormData(event.currentTarget);
     form.set("file", file);
+    form.set("autopilot", autopilot);
     setBusy(true);
     setError("");
     try {
@@ -66,7 +71,7 @@ export function UploadForm({ me }: { me: Me }) {
       <h1 className="text-3xl font-semibold tracking-tight">Who should I write to?</h1>
       <p className="mt-2 max-w-xl text-muted-foreground">
         Give me a spreadsheet of leads and say what you offer. I will do the rest, and ask you once before anything is
-        sent.
+        sent, unless you put me on autopilot.
       </p>
       <Card className="mt-6">
         <form onSubmit={submit} className="space-y-5">
@@ -153,9 +158,40 @@ export function UploadForm({ me }: { me: Me }) {
               </Field>
             </div>
           )}
+          <fieldset className="space-y-3">
+            <legend className="mb-1.5 text-sm font-medium">When everything is written</legend>
+            <Choice
+              name="start"
+              checked={autopilot === ""}
+              onSelect={() => setAutopilot("")}
+              title="Ask me first"
+              text="You see who I would write to and what I would say, then approve once."
+            />
+            <Choice
+              name="start"
+              checked={autopilot === "practice"}
+              onSelect={() => setAutopilot("practice")}
+              title="Autopilot, practice run"
+              text="I go straight on without asking. Nothing is sent, days pass in seconds, and the replies are made up."
+            />
+            <Choice
+              name="start"
+              checked={autopilot === "live"}
+              disabled={me.demo || missing.length > 0}
+              onSelect={() => setAutopilot("live")}
+              title="Autopilot, send for real"
+              text={
+                me.demo
+                  ? "Not in the demo. It needs an account of your own."
+                  : missing.length > 0
+                    ? `First I need ${missing.join(" and ")}. You can add it in Settings.`
+                    : "I send from your mailbox without asking. I leave out poor fits and hold back any email that has a number or link you never gave me."
+              }
+            />
+          </fieldset>
           {error && <Notice tone="bad">{error}</Notice>}
           <Button type="submit" size="lg" disabled={busy} className="w-full sm:w-auto">
-            {busy ? "Reading your file…" : "Start working"}
+            {busy ? "Reading your file…" : autopilot === "live" ? "Start and send for real" : "Start working"}
           </Button>
         </form>
       </Card>

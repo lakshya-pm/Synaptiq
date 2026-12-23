@@ -62,6 +62,19 @@ test("from an Excel file to answered replies, in the demo", async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+test("on autopilot nobody has to click anything after the upload", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "try the demo" }).click();
+  await page.getByRole("button", { name: "Use a sample file" }).click();
+  await expect(page.getByRole("radio", { name: /Ask me first/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Autopilot, send for real/ })).toBeDisabled();
+  await page.getByRole("radio", { name: /Autopilot, practice run/ }).check();
+  await shot(page, "7-autopilot");
+  await page.getByRole("button", { name: "Start working" }).click();
+  await expect(page.getByText("Practice run finished")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/Autopilot is on. Starting with 11 leads/)).toBeVisible();
+});
+
 test("a new customer signs up, and sending for real asks for what is missing", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Your name").fill("Meera Rao");

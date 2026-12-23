@@ -1,9 +1,11 @@
 """Before the approval: plan the campaign, then research, judge and write to every lead."""
 import logging
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import queue
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Campaign, Enrollment, Lead, Message, Workspace, utcnow
 from app.security import new_token
@@ -88,13 +90,65 @@ async def finish_preparing() -> None:
                 Campaign.status == "preparing", Campaign.plan.is_not(None), ~busy.exists()))).all():
             ready = await db.scalar(select(func.count(Enrollment.id)).where(
                 Enrollment.campaign_id == campaign.id, Enrollment.status == "ready"))
-            campaign.status = "review"
-            log(db, campaign, "ready", f"Everything is ready for {ready} lead{'' if ready == 1 else 's'}. "
-                "Nothing is sent until you approve.")
+            everything = f"Everything is ready for {ready} lead{'' if ready == 1 else 's'}."
+            if not campaign.autopilot:
+                log(db, campaign, "ready", f"{everything} Nothing is sent until you approve.")
+                campaign.status = "review"
+                continue
+            mode = campaign.autopilot
+            # Claims the campaign, so switching autopilot off at this very moment either wins or is told it is too late
+            if not (await db.execute(update(Campaign).where(
+                    Campaign.id == campaign.id, Campaign.status == "preparing", Campaign.autopilot == mode)
+                    .values(autopilot=""))).rowcount:
+                continue
+            if problem := await _take_off(db, campaign, live=mode == "live"):
+                log(db, campaign, "needs_you", f"Autopilot stopped before sending anything: {problem} "
+                    "Please look at it and approve.")
+                campaign.status = "review"
         await db.commit()
 
 
-async def approve(db, campaign: Campaign, auto_reply: bool) -> None:
+def missing_for_live(ws: Workspace) -> list[str]:
+    checks = [(not ws.is_demo, "an account of your own, because the demo only simulates"),
+              (get_settings().outbound_enabled, "sending switched on for this server"),
+              (ws.mailbox_connected, "your mailbox"), (ws.postal_address, "your business's postal address"),
+              (ws.sender_name and ws.company_name, "your name and company")]
+    return [what for ok, what in checks if not ok]
+
+
+async def _take_off(db: AsyncSession, campaign: Campaign, live: bool) -> str:
+    """Start a campaign that is on autopilot. Returns why not, if a person has to look first.
+
+    Nobody reads these emails before they go out, so code checks each one. A lead whose emails do not pass is left out.
+    """
+    ws = await db.get(Workspace, campaign.workspace_id)
+    if live and (missing := missing_for_live(ws)):
+        return f"I still need {'; '.join(missing)}."
+    ready = (await db.execute(select(Enrollment, Lead).join(Lead, Lead.id == Enrollment.lead_id).where(
+        Enrollment.campaign_id == campaign.id, Enrollment.status == "ready"))).all()
+    if not ready:
+        return "nobody in the file is left to write to."
+    held = []
+    for row, lead in ready:
+        emails = (await db.scalars(select(Message).where(
+            Message.enrollment_id == row.id, Message.kind == "sequence"))).all()
+        problem = writer.problem_with(ws, campaign, lead, emails)
+        if live and any(m.source == "template" for m in emails):
+            problem = "The AI did not write these emails, so they are only a template"
+        if problem:
+            held.append((row, lead, problem))
+    if len(held) == len(ready):
+        return f"none of the emails passed my checks. {held[0][2]}."
+    for row, lead, problem in held:
+        row.status, row.note = "skipped", f"Held back by autopilot: {problem}"
+        log(db, campaign, "skipped", f"Held back {lead.name}: {problem}.", lead)
+    await db.flush()
+    campaign.simulated = not live
+    await approve(db, campaign, auto_reply=True, by_autopilot=True)
+    return ""
+
+
+async def approve(db: AsyncSession, campaign: Campaign, auto_reply: bool, by_autopilot: bool = False) -> None:
     now = utcnow()
     rows = (await db.scalars(select(Enrollment).where(
         Enrollment.campaign_id == campaign.id, Enrollment.status == "ready"))).all()
@@ -106,5 +160,6 @@ async def approve(db, campaign: Campaign, auto_reply: bool) -> None:
         if msg.enrollment_id in ids:
             msg.status = "approved"
     campaign.status, campaign.started_at, campaign.auto_reply = "running", now, auto_reply
-    log(db, campaign, "approved", f"Approved by you. Starting with {len(rows)} lead{'' if len(rows) == 1 else 's'}"
+    log(db, campaign, "approved", f"{'Autopilot is on' if by_autopilot else 'Approved by you'}. "
+        f"Starting with {len(rows)} lead{'' if len(rows) == 1 else 's'}"
         + (" (simulation: no real email is sent)." if campaign.simulated else "."))
