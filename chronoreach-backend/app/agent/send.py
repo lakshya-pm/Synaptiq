@@ -115,6 +115,7 @@ async def _take_slot(db: AsyncSession, ws: Workspace, campaign: Campaign, row: E
         # This no-op update locks the workspace row, so parallel workers cannot both take the last slot of the day
         await db.execute(update(Workspace).where(Workspace.id == ws.id).values(next_send_at=Workspace.next_send_at))
         await db.refresh(ws)
+        now = utcnow()  # waiting for the lock takes time, and the email before this one may have gone out meanwhile
         if ws.next_send_at and ws.next_send_at > now:
             raise Wait(ws.next_send_at)
         used, oldest = (await db.execute(
