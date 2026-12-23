@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { useMe } from "@/lib/hooks";
 import type { CampaignDetail, Step } from "@/lib/types";
 import { choices, describe, END, exits, relink, remove } from "@/lib/workflow";
 
@@ -34,6 +35,7 @@ const WAYS = { next: "What comes next", yes: "If yes", no: "If no", start: "" };
 
 /** One step of the workflow. Changes go to the unsaved workflow on the page straight away. */
 export function StepSheet({ step, steps, campaign, onChange, onClose }: Props) {
+  const { data: me } = useMe();
   const set = (values: Partial<Step>) => onChange?.(steps.map((s) => (s.id === step.id ? { ...s, ...values } : s)));
   const take = (slot?: "yes" | "no") => {
     onChange?.(remove(steps, step.id, slot));
@@ -61,7 +63,9 @@ export function StepSheet({ step, steps, campaign, onChange, onClose }: Props) {
             htmlFor="purpose"
             hint={
               step.type === "email"
-                ? "I write it for each person from this. You can read every email in the list of leads."
+                ? me && !me.ai
+                  ? "No AI is connected to this server, so the text comes from a template. You can edit it for each person in the list of leads."
+                  : "I write it for each person from this. You can read every email in the list of leads."
                 : "I stop writing to them and tell you that it is your turn."
             }
           >
