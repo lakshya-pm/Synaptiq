@@ -15,7 +15,7 @@ export default defineConfig({
   use: { baseURL: WEB, trace: "retain-on-failure", ...devices["Desktop Chrome"], channel: "chrome", viewport: { width: 1360, height: 860 } },
   webServer: [
     {
-      command: "rm -f e2e.db && alembic upgrade head && uvicorn main:app --port 8100",
+      command: "rm -f e2e.db && uvicorn main:app --port 8100",
       cwd: "chronoreach-backend",
       url: `${API}/api/health`,
       // No keys on purpose: the tests must not depend on an AI service, and nothing can be emailed

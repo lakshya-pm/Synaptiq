@@ -3,7 +3,10 @@ import asyncio
 import contextlib
 import datetime as dt
 import logging
+from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,6 +25,8 @@ logger = logging.getLogger("synaptiq")
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    # The database is always brought up to date here, so there is no separate step to forget when deploying
+    await asyncio.to_thread(command.upgrade, Config(Path(__file__).with_name("alembic.ini")), "head")
     task = asyncio.create_task(worker.run()) if get_settings().run_worker else None
     yield
     if task:

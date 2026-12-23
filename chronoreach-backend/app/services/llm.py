@@ -18,12 +18,12 @@ T = TypeVar("T", bound=BaseModel)
 TIMEOUT = httpx.Timeout(60, connect=10)
 
 
-def _parse[T: BaseModel](text: str, schema: type[T]) -> T:
+def _parse(text: str, schema: type[T]) -> T:
     text = re.sub(r"^\s*```(?:json)?|```\s*$", "", text.strip())
     return schema.model_validate(json.loads(text))
 
 
-async def _gemini[T: BaseModel](client: httpx.AsyncClient, system: str, prompt: str, schema: type[T]) -> T:
+async def _gemini(client: httpx.AsyncClient, system: str, prompt: str, schema: type[T]) -> T:
     s = get_settings()
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -42,7 +42,7 @@ async def _gemini[T: BaseModel](client: httpx.AsyncClient, system: str, prompt: 
     return _parse("".join(p.get("text", "") for p in parts if not p.get("thought")), schema)
 
 
-async def _groq[T: BaseModel](client: httpx.AsyncClient, system: str, prompt: str, schema: type[T]) -> T:
+async def _groq(client: httpx.AsyncClient, system: str, prompt: str, schema: type[T]) -> T:
     s = get_settings()
     res = await client.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -70,7 +70,7 @@ async def _within_quota(db: AsyncSession, workspace_id: int) -> bool:
     return used < s.demo_ai_daily_limit and await use_quota(db, workspace_id, "ai", DEMO_LIMIT)
 
 
-async def ask[T: BaseModel](db: AsyncSession, workspace_id: int, system: str, prompt: str, schema: type[T]) -> T | None:
+async def ask(db: AsyncSession, workspace_id: int, system: str, prompt: str, schema: type[T]) -> T | None:
     """Answer in the shape of `schema`, or None. Callers must have an honest fallback for None."""
     s = get_settings()
     providers = [f for f, key in ((_gemini, s.gemini_api_key), (_groq, s.groq_api_key)) if key]

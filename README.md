@@ -20,14 +20,13 @@ docker compose up --build     # then open http://localhost:3000
 ```
 
 <details>
-<summary>Without Docker (Node 20.9 or newer, Python 3.12)</summary>
+<summary>Without Docker (Node 20.9 or newer, Python 3.11 or newer)</summary>
 
 ```bash
 # Terminal 1: the API, on port 8000
 cd chronoreach-backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-alembic upgrade head
 uvicorn main:app
 
 # Terminal 2: the web app, on port 3000

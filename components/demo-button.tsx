@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
@@ -13,6 +14,18 @@ export function DemoButton({ label = "Try the demo", ...props }: Props) {
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const { busy, run } = useAction();
+  const [slow, setSlow] = useState(false);
+
+  // Free hosting puts the backend to sleep. Wake it while the visitor is still reading.
+  useEffect(() => {
+    fetch("/api/health").catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), 4_000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
   const start = () =>
     run(async () => {
       try {
@@ -26,7 +39,7 @@ export function DemoButton({ label = "Try the demo", ...props }: Props) {
     });
   return (
     <Button type="button" onClick={start} disabled={busy} {...props}>
-      {busy ? "Opening…" : label}
+      {busy ? (slow ? "Waking the server, up to a minute…" : "Opening…") : label}
     </Button>
   );
 }

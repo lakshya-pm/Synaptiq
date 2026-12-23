@@ -2,7 +2,8 @@
  * Passes /api/* on to the FastAPI backend.
  *
  * The browser only ever talks to this site, so the session cookie is first-party and there is no CORS to configure.
- * BACKEND_URL is read at run time, so one build works in every environment.
+ * BACKEND_URL is read at run time, so one build works in every environment. NEXT_PUBLIC_API_URL is its older name, which
+ * existing deployments still set.
  */
 import type { NextRequest } from "next/server";
 
@@ -12,7 +13,7 @@ const FORWARD = ["accept", "content-type", "cookie", "user-agent"];
 const DROP = ["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"];
 
 function backendUrl(): string {
-  const url = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+  const url = process.env.BACKEND_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
   return (url.includes("://") ? url : `https://${url}`).replace(/\/$/, "");
 }
 
