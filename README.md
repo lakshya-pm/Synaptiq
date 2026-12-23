@@ -6,9 +6,11 @@ It cleans the file, researches each person, decides who fits, writes every email
 sends from your own mailbox, follows up, and answers the replies it is sure about. The rest it brings to you. Switch on
 autopilot and it skips the approval too: upload a file, and the next thing you see is replies.
 
-[![CI](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml)
+[![A practice run: upload a file, watch leads move through the workflow, change it halfway, answer a reply](docs/images/demo.gif)](docs/demo.mp4)
 
-![The agent has prepared a campaign and asks for approval](docs/images/approval.png)
+*A practice run at double speed, with made-up leads and template emails. [Watch the full video](docs/demo.mp4) (58 seconds).*
+
+[![CI](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml)
 
 ## Try it
 
@@ -50,6 +52,8 @@ adds research about each company.
 | Asks once | You can change the workflow on the canvas, edit any email, or say "make them shorter" and it rewrites them. |
 | Sends | From your mailbox, in your working hours, with varied pauses and a daily limit. |
 | Handles replies | Takes them out of the workflow, works out what they mean, and answers or asks you. |
+
+![The agent has prepared a campaign and asks for approval](docs/images/approval.png)
 
 | | |
 | --- | --- |
