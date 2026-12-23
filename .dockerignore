@@ -1,0 +1,8 @@
+.git
+.next
+.venv
+node_modules
+chronoreach-backend
+docs
+e2e
+.env*

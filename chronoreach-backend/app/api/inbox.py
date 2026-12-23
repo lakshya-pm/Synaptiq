@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.shapes import message_out
 from app.deps import CurrentWorkspace, Db, owned
@@ -87,6 +87,11 @@ async def edit_message(message_id: int, body: Edit, ws: CurrentWorkspace, db: Db
     msg = await owned(db, Message, message_id, ws)
     if msg.kind != "sequence" or msg.status not in ("draft", "approved"):
         raise HTTPException(409, "This email can no longer be changed.")
-    msg.subject, msg.body, msg.source = " ".join(body.subject.split()), body.body.strip(), "person"
+    subject = " ".join(body.subject.split())
+    if msg.step == 0 and subject != msg.subject:  # follow-ups are replies to the first email, so they carry its subject
+        await db.execute(update(Message).where(
+            Message.enrollment_id == msg.enrollment_id, Message.kind == "sequence", Message.status == msg.status,
+            Message.subject == f"Re: {msg.subject}").values(subject=f"Re: {subject}"[:300]))
+    msg.subject, msg.body, msg.source = subject, body.body.strip(), "person"
     await db.commit()
     return message_out(msg)

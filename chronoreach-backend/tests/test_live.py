@@ -184,6 +184,67 @@ async def test_bounce_notice(ready, smtp, db):
     assert (await db.scalar(select(Lead.status).where(Lead.email == "priya@acme.example.com"))) == "bounced"
 
 
+class FakeInbox:
+    """Answers like imaplib does, for a mailbox given as {uid: raw email}."""
+
+    def __init__(self, mails: dict[int, bytes], validity: int = 7):
+        self.mails, self.validity = mails, validity
+
+    def status(self, *_):
+        return "OK", [f'"INBOX" (UIDVALIDITY {self.validity} UIDNEXT {max(self.mails, default=0) + 1})'.encode()]
+
+    def uid(self, command, uids, *what):
+        if command == "SEARCH":  # like real servers, "9:*" returns the last email even if its number is lower
+            first = int(uids.split()[1].split(":")[0])
+            return "OK", [" ".join(str(u) for u in self.mails if u >= first or u == max(self.mails)).encode()]
+        data = []
+        for uid in map(int, uids.split(",")):
+            raw = self.mails[uid]
+            data += [(f"1 (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw), b")"]
+        return "OK", data
+
+    def shutdown(self):
+        pass
+
+    logout = shutdown
+
+
+async def test_reading_the_inbox(ready, smtp, db, monkeypatch):
+    await start(ready)
+    await ticks(1)
+    sent = {m["To"]: m["Message-ID"] for m in smtp.mails}
+    inbox = FakeInbox({
+        4: b"From: priya@acme.example.com\r\nSubject: old\r\nMessage-ID: <4@x>\r\n\r\nFrom before we connected",
+        5: b"From: news@shop.example.com\r\nSubject: Sale\r\nMessage-ID: <5@x>\r\n\r\nHello",
+        # Priya answers from another address, so only the thread shows who it is
+        6: f"From: P <private@home.example.com>\r\nIn-Reply-To: {sent['priya@acme.example.com']}\r\n"
+           "Message-ID: <6@x>\r\nSubject: Re: hi\r\n\r\nTell me more\r\n\r\nOn Monday, Asha wrote:\r\n> hi".encode(),
+        7: ("From: MAILER-DAEMON@example.com\r\nSubject: Undelivered\r\nMessage-ID: <7@x>\r\n"
+            'Content-Type: multipart/report; report-type=delivery-status; boundary="b"\r\n\r\n'
+            "--b\r\nContent-Type: text/plain\r\n\r\nSorry\r\n"
+            "--b\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; x\r\n\r\n"
+            "Final-Recipient: rfc822; rahul@zed.example.com\r\nAction: failed\r\nStatus: 5.1.1\r\n\r\n"
+            "--b\r\nContent-Type: text/rfc822-headers\r\n\r\n"
+            f"Message-ID: {sent['rahul@zed.example.com']}\r\n\r\n--b--\r\n"
+            ).encode()})
+    monkeypatch.setattr(mailbox, "_open_inbox", lambda creds: inbox)
+    await db.execute(update(Workspace).values(imap_host="imap.example.com", imap_uid_validity=7, imap_last_uid=4))
+    await db.commit()
+    for _ in range(2):  # reading again changes nothing
+        await replies.poll_all()
+    got = (await db.scalars(select(Message).where(Message.direction == "in"))).all()
+    assert [m.body for m in got] == ["Tell me more"]
+    db.expire_all()
+    assert {x.email: x.status for x in await db.scalars(select(Lead))} == {
+        "priya@acme.example.com": "active", "rahul@zed.example.com": "bounced"}
+    # A renumbered inbox starts from now instead of reading everything again
+    inbox.validity = 8
+    await replies.poll_all()
+    db.expire_all()
+    ws = await db.scalar(select(Workspace))
+    assert (ws.imap_uid_validity, ws.imap_last_uid) == (8, 7)
+
+
 async def test_refused_address(ready, smtp, db):
     smtp.refuse.add("priya@acme.example.com")
     await start(ready)

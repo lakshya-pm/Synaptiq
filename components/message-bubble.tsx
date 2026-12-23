@@ -12,8 +12,18 @@ function caption(msg: Message, name: string): string {
 }
 
 /** One email in a conversation. */
-export function MessageBubble({ msg, name }: { msg: Message; name: string }) {
+export function MessageBubble({ msg, name, folded }: { msg: Message; name: string; folded?: boolean }) {
   const incoming = msg.direction === "in";
+  if (folded) {
+    return (
+      <details className="ml-6 rounded-lg border bg-card text-sm">
+        <summary className="cursor-pointer px-4 py-2.5 text-muted-foreground">
+          <span className="ml-1 font-medium text-foreground">{caption(msg, name)}:</span> {msg.subject}
+        </summary>
+        <p className="border-t p-4 leading-relaxed break-words whitespace-pre-line">{msg.body}</p>
+      </details>
+    );
+  }
   return (
     <article className={cn("rounded-lg border bg-card p-4 text-sm", incoming ? "mr-6 border-good/30 bg-good-soft" : "ml-6")}>
       <header className="mb-2 flex justify-between gap-3 text-xs text-muted-foreground">

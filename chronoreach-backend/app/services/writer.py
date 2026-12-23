@@ -195,7 +195,9 @@ async def research(db: AsyncSession, ws: Workspace, lead: Lead) -> bool:
 def template_emails(ws: Workspace, campaign: Campaign, lead: Lead) -> list[Email]:
     """Plain, truthful emails built only from what the customer told us. Used when no AI is available."""
     hi = f"Hi {lead.first_name}," if lead.first_name else "Hello,"
-    company, offer = lead.company or "your team", (ws.offer or campaign.brief).strip().rstrip(".")
+    # The rest of a brief tends to be instructions for us ("three emails, only founders"), not something to send
+    offer = re.split(r"(?<=[.!?])\s", (campaign.brief or ws.offer).strip())[0].rstrip(".")
+    company = lead.company or "your team"
     book = f"\n\nIf it is easier, you can pick a time here: {ws.calendar_url}" if ws.calendar_url else ""
     first = (f"I'm {ws.sender_name} from {ws.company_name}. {offer}.\n\n"
              f"Would this be useful for {company}? I'm happy to share more if so.")
@@ -277,6 +279,25 @@ def _reply_from_rules(ws: Workspace, lead: Lead, text: str) -> ReplyDecision:
                          reason="No AI is connected, so please check this one yourself.", source="template")
 
 
+def makes_something_up(answer: str, ours: str, theirs: str) -> bool:
+    """Whether an answer has a number or a link that nobody gave us. Checked in code, not left to the AI.
+
+    What the lead wrote does not count for money, percentages and links: "so you agreed to 90% off?" is not a fact.
+    """
+    links = re.findall(r"(?:https?://|www\.)[^\s<>\"')\]]+", answer)
+    if any(link.rstrip(".,;:!?") not in ours for link in links):
+        return True
+    text = re.sub(r"(?:https?://|www\.)\S+", " ", answer)
+
+    def numbers(source: str) -> set[str]:
+        return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,.]*", source)}
+
+    code = r"(?:rs|inr|usd|eur|gbp|aed)\b"
+    price = rf"(?:[$€£₹¥]|\b{code}\.?)\s?\d[\d,.]*|\d[\d,.]*\s?(?:%|percent|[$€£₹]|{code})"
+    prices = numbers(" ".join(re.findall(price, text, re.IGNORECASE)))
+    return bool(prices - numbers(ours) or numbers(text) - numbers(f"{ours} {theirs}"))
+
+
 async def decide_reply(db: AsyncSession, ws: Workspace, campaign: Campaign, lead: Lead, thread: list[Message],
                        text: str) -> ReplyDecision:
     # Opting out is a legal request, so it never depends on an AI being available or right
@@ -298,5 +319,9 @@ async def decide_reply(db: AsyncSession, ws: Workspace, campaign: Campaign, lead
         return _reply_from_rules(ws, lead, text)
     silent = result.intent in ("unsubscribe", "not_interested")
     answer = "" if silent else result.answer.strip()
-    return ReplyDecision(intent=result.intent, answer=answer, reason=result.reason, source="ai",
-                         sure=result.sure and bool(answer) and not has_placeholder(answer))
+    sure, reason = result.sure and bool(answer) and not has_placeholder(answer), result.reason
+    ours = "\n".join([ws.offer, campaign.brief, campaign.guidance, ws.calendar_url,
+                      *(m.body for m in thread if m.direction == "out")])
+    if sure and makes_something_up(answer, ours, "\n".join([text, *(m.body for m in thread if m.direction == "in")])):
+        sure, reason = False, "My answer has a number or a link that you never gave me, so please check it."
+    return ReplyDecision(intent=result.intent, answer=answer, reason=reason, source="ai", sure=sure)

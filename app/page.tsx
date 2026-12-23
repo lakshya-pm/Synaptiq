@@ -37,15 +37,15 @@ const STEPS = [
 const LIMITS = [
   { icon: ShieldCheck, text: "It never sends anything before you approve the campaign." },
   { icon: MailX, text: "It never writes again to someone who asked to stop, even if they are in your next file." },
-  { icon: Hand, text: "It never makes up a price or a promise. When it does not know, it asks you." },
+  { icon: Hand, text: "It never answers with a price, number or link you did not give it. It asks you instead." },
   { icon: Ban, text: "It never sends the same email twice, even if the server restarts halfway." },
 ];
 
 export default function LandingPage() {
   return (
     <>
-      <header className="absolute inset-x-0 top-0 z-10">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <header className="absolute inset-x-0 top-0 z-10 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between">
           <Logo />
           <nav className="flex items-center gap-1" aria-label="Main">
             <Button asChild variant="ghost">
@@ -95,7 +95,7 @@ export default function LandingPage() {
             <div>
               <h2 className="text-3xl font-semibold tracking-tight">What it will not do</h2>
               <p className="mt-3 max-w-sm leading-relaxed text-white/70">
-                It writes in your name, so these rules are built in and cannot be talked around.
+                It writes in your name, so these rules are enforced by the software, not left to the AI.
               </p>
             </div>
             <ul className="space-y-5">

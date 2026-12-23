@@ -55,13 +55,14 @@ type Props = { campaign: CampaignDetail; onChange: () => Promise<unknown>; onOpe
 export function Diary({ campaign, onChange, onOpenLead }: Props) {
   const entries = useDiary(campaign);
   const list = useRef<HTMLOListElement>(null);
+  const following = useRef(true);
   const newest = entries.at(-1)?.id;
   const working = campaign.status === "preparing" || campaign.status === "running";
 
   // Keep the newest entry in view, unless the reader has scrolled up to look at something
   useEffect(() => {
     const box = list.current;
-    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 200) box.scrollTop = box.scrollHeight;
+    if (box && following.current) box.scrollTop = box.scrollHeight;
   }, [newest]);
 
   return (
@@ -75,7 +76,14 @@ export function Diary({ campaign, onChange, onOpenLead }: Props) {
           </span>
         )}
       </h2>
-      <ol ref={list} className="flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-label="Diary">
+      <ol
+        ref={list}
+        aria-label="Diary"
+        className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        onScroll={({ currentTarget: box }) => {
+          following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        }}
+      >
         {entries.map((entry) => {
           const [Icon, color] = ICONS[entry.type] ?? [Sparkles, "text-primary"];
           return (
@@ -92,7 +100,7 @@ export function Diary({ campaign, onChange, onOpenLead }: Props) {
                 ) : (
                   <p className="break-words">{entry.text}</p>
                 )}
-                <time dateTime={entry.at} className="text-xs text-muted-foreground">
+                <time dateTime={entry.at} className="block text-xs text-muted-foreground">
                   {formatTime(entry.at)}
                 </time>
               </div>

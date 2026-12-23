@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chronoreach-backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: chronoreach-backend/.python-version
+          cache: pip
+          cache-dependency-path: chronoreach-backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - name: Tests on SQLite
+        run: pytest -q
+      - name: Tests on Postgres
+        run: pytest -q
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:test@localhost/postgres
+      - name: Migrations match the models
+        run: |
+          psql "$ADMIN_URL" -c "create database migrations"
+          alembic upgrade head
+          alembic check
+        env:
+          ADMIN_URL: postgresql://postgres:test@localhost/postgres
+          DATABASE_URL: postgresql://postgres:test@localhost/migrations
+      - run: pip-audit -r requirements.txt
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: chronoreach-backend/.python-version
+          cache: pip
+          cache-dependency-path: chronoreach-backend/requirements*.txt
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - run: pip install -r chronoreach-backend/requirements.txt
+      - name: A whole campaign in a real browser
+        run: npm run e2e
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up --build --wait --wait-timeout 180
+      - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://localhost:3000/api/health
+      - if: failure()
+        run: docker compose logs

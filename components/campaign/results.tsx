@@ -37,7 +37,7 @@ export function Results({ campaign: c, busy, onAgain }: Props) {
       {c.simulated && c.status === "completed" && (
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-5">
           <p className="mr-auto text-sm text-muted-foreground">
-            That was a practice run. No real email was sent, and the replies were made up.
+            No real email was sent, and the replies were made up.
           </p>
           <Button variant="outline" onClick={() => onAgain(false)} disabled={busy}>
             Practice again

@@ -53,7 +53,12 @@ async def poll(workspace_id: int) -> None:
                 await db.commit()
             return
         for mail in sorted(mails, key=lambda m: m.uid):
-            await receive(db, ws, mail, wanted[mail.uid])
+            try:
+                await receive(db, ws, mail, wanted[mail.uid])
+            except Exception:  # one strange email must not block every reply after it
+                logger.exception("could not handle email %s of workspace %s", mail.uid, workspace_id)
+                await db.rollback()
+                await db.refresh(ws)
             ws.imap_last_uid = max(ws.imap_last_uid, mail.uid)
             await db.commit()
         ws.imap_uid_validity, ws.imap_last_uid, ws.imap_checked_at = validity, last, utcnow()

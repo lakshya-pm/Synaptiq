@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
-  output: "standalone",
+  // A self-contained server for the Docker image
+  output: process.env.STANDALONE ? "standalone" : undefined,
   poweredByHeader: false,
   async headers() {
     return [

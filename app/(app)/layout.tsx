@@ -69,7 +69,7 @@ function Header({ demo }: { demo: boolean }) {
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const { run } = useAction();
-  const { data: campaigns } = useSWR<Campaign[]>("/campaigns", load, { refreshInterval: 15_000 });
+  const { data: campaigns } = useSWR<Campaign[]>("/campaigns", load, { refreshInterval: 5_000 });
   const waiting = campaigns?.reduce((sum, c) => sum + c.stats.needs_you, 0) ?? 0;
 
   const signOut = () =>

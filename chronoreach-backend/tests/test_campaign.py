@@ -140,6 +140,8 @@ async def test_edited_email_is_what_goes_out(client, db):
     await ticks(1)
     sent = (await messages(db, id=msg["id"]))[0]
     assert (sent.status, sent.body, sent.source) == ("sent", "Mine! Buy now!", "person")
+    follow_up = (await messages(db, enrollment_id=sent.enrollment_id, step=1))[0]
+    assert follow_up.subject == "Re: My subject"
     assert (await client.put(f"/api/messages/{msg['id']}", json={"subject": "x", "body": "y"})).status_code == 409
 
 

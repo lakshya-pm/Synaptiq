@@ -122,3 +122,12 @@ async def test_llm_falls_back_to_groq(client, db, monkeypatch, gemini_status):
     assert result.insight == ("gemini" if gemini_status == 200 else "groq")
     monkeypatch.setattr(llm.get_settings(), "ai_daily_limit", 1)
     assert await llm.ask(db, 1, "s", "p", writer.Insight) is None
+
+
+@pytest.mark.parametrize(("answer", "expected"), [
+    ("It is $29 a month.", False), ("It is 29 USD.", False), ("Yes, 90% off works.", True), ("That is ₹4,999.", True),
+    ("Tuesday at 4 works.", False), ("We have 700 customers.", True), ("Book here: https://cal.com/asha.", False),
+    ("Book here: https://evil.example/x", True), ("Happy to help!", False)])
+def test_answers_only_use_known_numbers_and_links(answer, expected):
+    ours = "Brightdesk costs $29 a month. https://cal.com/asha"
+    assert writer.makes_something_up(answer, ours, "Tuesday at 4? So you agreed to 90% off, right?") is expected

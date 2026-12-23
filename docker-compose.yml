@@ -1,0 +1,31 @@
+# The whole product on one machine: docker compose up --build, then open http://localhost:3000
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: synaptiq
+      POSTGRES_PASSWORD: synaptiq
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U synaptiq
+      interval: 3s
+      retries: 20
+
+  api:
+    build: chronoreach-backend
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql://synaptiq:synaptiq@db/synaptiq
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    build: .
+    environment:
+      BACKEND_URL: http://api:8000
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  db:

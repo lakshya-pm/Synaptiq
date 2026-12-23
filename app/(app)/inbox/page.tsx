@@ -66,7 +66,8 @@ export default function InboxPage() {
           ))}
         </ul>
       </section>
-      <div className={cn(!current && "hidden lg:block")}>
+      {/* Once someone starts typing, a new reply elsewhere must not swap the conversation under their hands */}
+      <div className={cn(!current && "hidden lg:block")} onFocusCapture={() => setOpen(beside.id)}>
         <button onClick={() => setOpen(null)} className="mb-3 flex items-center gap-1.5 text-sm font-medium text-primary lg:hidden">
           <ArrowLeft className="size-4" /> All conversations
         </button>
@@ -93,7 +94,7 @@ function Thread({ conversation: c, onChange }: { conversation: Conversation; onC
       {c.messages
         .filter((m) => m !== draft)
         .map((m) => (
-          <MessageBubble key={m.id} msg={m} name={c.name} />
+          <MessageBubble key={m.id} msg={m} name={c.name} folded={m.kind === "sequence" && m.status === "sent"} />
         ))}
       {/* A new draft replaces the text box, so nobody sends an answer to an older message */}
       <Answer key={draft?.id ?? "own"} conversation={c} suggestion={draft?.body ?? ""} reason={draft?.reason ?? ""} onChange={onChange} />
