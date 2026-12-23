@@ -1,4 +1,5 @@
 """Application settings, read from environment variables (and `.env` in development)."""
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
     def _async_driver(cls, url: str) -> str:
         for prefix in ("postgres://", "postgresql://"):
             if url.startswith(prefix):
+                # Hosts hand out addresses for libpq, and asyncpg names these options differently
+                url = re.sub(r"([?&])channel_binding=[^&]*&?", r"\1", url).replace("sslmode=", "ssl=").rstrip("?&")
                 return "postgresql+asyncpg://" + url[len(prefix):]
         return url
 

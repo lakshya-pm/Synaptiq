@@ -85,7 +85,7 @@ async def _step(db: AsyncSession, row: Enrollment) -> None:
         except MailError as exc:
             await _failed(db, ws, campaign, row, lead, msg, exc)
             return
-        simulate.after_send(campaign, row, msg)
+        await simulate.after_send(db, campaign, row, msg)
         log(db, campaign, "sent", f"Sent email {row.step + 1} of {len(campaign.plan)} to {lead.name}: “{msg.subject}”",
             lead)
     elif not msg or msg.status != "sent":  # "sent" means we stopped right after sending: just move on

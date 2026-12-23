@@ -3,7 +3,8 @@
 # Before sending real campaigns, change two things:
 #  1. plan: starter for synaptiq-backend. Free services block outgoing mail (ports 25, 465, 587) and go to sleep,
 #     which stops the agent. Then set OUTBOUND_ENABLED to "true".
-#  2. A paid database plan. Render deletes free databases after a while.
+#  2. A paid database plan. Render's free databases expire 30 days after they are created. For a demo that has to stay
+#     up for free, use a free Postgres from another host (such as Neon) and set DATABASE_URL to its direct address.
 databases:
   - name: synaptiq-db
     plan: free

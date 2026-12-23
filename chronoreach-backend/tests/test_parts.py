@@ -131,3 +131,12 @@ async def test_llm_falls_back_to_groq(client, db, monkeypatch, gemini_status):
 def test_answers_only_use_known_numbers_and_links(answer, expected):
     ours = "Brightdesk costs $29 a month. https://cal.com/asha"
     assert writer.makes_something_up(answer, ours, "Tuesday at 4? So you agreed to 90% off, right?") is expected
+
+
+@pytest.mark.parametrize(("given", "used"), [
+    ("postgres://u:p@h/db", "postgresql+asyncpg://u:p@h/db"),
+    ("postgresql://u:p@h/db?sslmode=require&channel_binding=require", "postgresql+asyncpg://u:p@h/db?ssl=require"),
+    ("postgresql://u:p@h/db?channel_binding=require&sslmode=require", "postgresql+asyncpg://u:p@h/db?ssl=require"),
+    ("sqlite+aiosqlite:///./a.db", "sqlite+aiosqlite:///./a.db")])
+def test_database_addresses(given, used):
+    assert Settings(database_url=given).database_url == used

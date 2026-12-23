@@ -1,7 +1,8 @@
 """Simulated leads: in a simulation nothing is sent, and some leads "answer" so the whole journey can be seen."""
 import datetime as dt
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import SessionLocal
@@ -23,12 +24,14 @@ ANSWERS = {
 }
 
 
-def after_send(campaign: Campaign, row: Enrollment, msg: Message) -> None:
+async def after_send(db: AsyncSession, campaign: Campaign, row: Enrollment, msg: Message) -> None:
     if not campaign.simulated:
         return
-    if (row.id * 7) % 5:  # most of them open it
+    place = await db.scalar(select(func.count(Enrollment.id)).where(
+        Enrollment.campaign_id == campaign.id, Enrollment.id < row.id))
+    planned = SCRIPT[place % len(SCRIPT)]
+    if planned or place % 4:  # most of them open it
         msg.open_count = 1
-    planned = SCRIPT[row.id % len(SCRIPT)]
     if planned and planned[0] == row.step:
         msg.sim_reply = planned[1]
         msg.sim_reply_at = utcnow() + dt.timedelta(seconds=get_settings().simulated_day_seconds * 0.6)
