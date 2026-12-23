@@ -88,7 +88,7 @@ async def edit_message(message_id: int, body: Edit, ws: CurrentWorkspace, db: Db
     if msg.kind != "sequence" or msg.status not in ("draft", "approved"):
         raise HTTPException(409, "This email can no longer be changed.")
     subject = " ".join(body.subject.split())
-    if msg.step == 0 and subject != msg.subject:  # follow-ups are replies to the first email, so they carry its subject
+    if subject != msg.subject:  # its follow-ups carry the same subject
         await db.execute(update(Message).where(
             Message.enrollment_id == msg.enrollment_id, Message.kind == "sequence", Message.status == msg.status,
             Message.subject == f"Re: {msg.subject}").values(subject=f"Re: {subject}"[:300]))

@@ -10,7 +10,7 @@ def lead_out(lead: Lead) -> dict:
 
 
 def message_out(msg: Message) -> dict:
-    fields = ("id", "campaign_id", "lead_id", "direction", "kind", "step", "status", "source", "subject", "body",
+    fields = ("id", "campaign_id", "lead_id", "direction", "kind", "node", "status", "source", "subject", "body",
               "reason", "error", "intent", "open_count", "created_at", "sent_at")
     shape = {k: getattr(msg, k) for k in fields}
     if msg.kind == "sequence" and msg.status in ("draft", "approved"):

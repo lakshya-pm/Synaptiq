@@ -1,4 +1,5 @@
 import type { Tone } from "@/components/ui/chip";
+import { count } from "@/lib/format";
 import type { Campaign, CampaignLead, Outcome } from "@/lib/types";
 
 export function campaignStatus(c: Pick<Campaign, "status" | "simulated" | "stats">): { text: string; tone: Tone } {
@@ -32,8 +33,9 @@ export const FITS: Record<Exclude<CampaignLead["fit"], "">, { text: string; tone
   low: { text: "Poor fit", tone: "warn" },
 };
 
-export function leadStatus(lead: CampaignLead, emails: number): { text: string; tone: Tone } {
+export function leadStatus(lead: CampaignLead): { text: string; tone: Tone } {
   if (lead.outcome) return OUTCOMES[lead.outcome];
+  if (lead.writing) return { text: "Writing…", tone: "blue" };
   switch (lead.status) {
     case "preparing":
       return { text: "Writing…", tone: "blue" };
@@ -42,9 +44,11 @@ export function leadStatus(lead: CampaignLead, emails: number): { text: string; 
     case "skipped":
       return { text: "Left out", tone: "neutral" };
     case "active":
-      return lead.step ? { text: `${lead.step} of ${emails} sent`, tone: "blue" } : { text: "Up next", tone: "neutral" };
+      return lead.emails ? { text: `${count(lead.emails, "email")} sent`, tone: "blue" } : { text: "Up next", tone: "neutral" };
     case "completed":
       return { text: "No reply", tone: "neutral" };
+    case "handed":
+      return { text: "Your turn", tone: "warn" };
     case "replied":
       return { text: "Replied", tone: "good" };
     case "stopped":

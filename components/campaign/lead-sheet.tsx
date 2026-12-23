@@ -13,7 +13,6 @@ import { Notice } from "@/components/ui/notice";
 import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { api, load } from "@/lib/api";
-import { waitLabel } from "@/lib/format";
 import { useAction } from "@/lib/hooks";
 import type { CampaignDetail, CampaignLead, LeadWork, Message } from "@/lib/types";
 
@@ -24,7 +23,7 @@ const SOURCES: Record<string, string> = { ai: "Written by AI", template: "From a
 export function LeadSheet({ campaign, lead, onClose, onChange }: Props) {
   // The row's own state is part of the key, so the panel reloads when the agent has done something
   const path = `/campaigns/${campaign.id}/leads/${lead.id}`;
-  const { data: work, mutate } = useSWR<LeadWork>([path, lead.status, lead.step, lead.outcome], () => load<LeadWork>(path), {
+  const { data: work, mutate } = useSWR<LeadWork>([path, lead.status, lead.at, lead.writing, lead.outcome], () => load<LeadWork>(path), {
     keepPreviousData: true,
     refreshInterval: campaign.status === "running" ? 3_000 : 0,
   });
@@ -94,7 +93,7 @@ export function LeadSheet({ campaign, lead, onClose, onChange }: Props) {
           <Draft
             key={msg.id}
             msg={msg}
-            when={waitLabel(campaign.plan?.[msg.step]?.wait_hours ?? 0, msg.step === 0)}
+            when={msg.when ?? ""}
             onSaved={() => void mutate()}
           />
         ) : (
@@ -122,7 +121,7 @@ function Draft({ msg, when, onSaved }: { msg: Message; when: string; onSaved: ()
     <article className="rounded-lg border bg-card">
       <header className="flex items-center gap-2 border-b px-4 py-2.5 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{when}</span>
-        <span className="ml-auto">{msg.status === "rejected" ? "Will not be sent" : SOURCES[msg.source]}</span>
+        <span className="ml-auto">{msg.status === "rejected" ? "Not needed" : SOURCES[msg.source]}</span>
         {editable && !editing && (
           <Button variant="outline" size="xs" onClick={() => setEditing(true)}>
             Edit

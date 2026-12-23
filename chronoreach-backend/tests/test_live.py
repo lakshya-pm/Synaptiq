@@ -280,7 +280,7 @@ async def test_daily_limit(ready, smtp, db):
     await start(ready)
     await ticks(3)
     assert len(smtp.mails) == 1
-    waiting = await db.scalar(select(Enrollment).where(Enrollment.step == 0))
+    waiting = next(row for row in await db.scalars(select(Enrollment)) if row.path == ["intro"])
     assert waiting.run_at - utcnow() > dt.timedelta(hours=23)
 
 

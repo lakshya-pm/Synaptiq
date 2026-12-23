@@ -7,7 +7,7 @@ function caption(msg: Message, name: string): string {
   if (msg.status === "failed") return "Not sent";
   if (msg.status === "approved" || msg.status === "sending") return "About to be sent";
   if (msg.status === "draft") return "Suggested answer, waiting for you";
-  if (msg.kind === "sequence") return `Email ${msg.step + 1}${msg.open_count ? ", opened" : ""}`;
+  if (msg.kind === "sequence") return msg.open_count ? "Your email, opened" : "Your email";
   return msg.source === "ai" ? "Answered by the agent" : "Your answer";
 }
 

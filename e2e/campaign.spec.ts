@@ -45,7 +45,7 @@ test("from an Excel file to answered replies, in the demo", async ({ page }) => 
   await page.getByRole("button", { name: "Start the practice run" }).click();
   await expect(page.getByText("People contacted")).toBeVisible();
   await expect(page.getByText("Practice run finished")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(/^Sent email 1 of 3 to Priya Nair: “Ticket routing at Kitebase”/)).toBeVisible();
+  await expect(page.getByText(/^Sent email 1 to Priya Nair: “Ticket routing at Kitebase”/)).toBeVisible();
   await shot(page, "4-results");
 
   // A reply the agent was not sure about is answered by a person
@@ -59,6 +59,55 @@ test("from an Excel file to answered replies, in the demo", async ({ page }) => 
 
   await page.getByRole("link", { name: "Leads", exact: true }).click();
   await expect(page.getByText("chloe@maisonpli.example.com")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the workflow on the canvas is the one that runs", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await page.goto("/login");
+  await page.getByRole("button", { name: "try the demo" }).click();
+  await page.getByRole("button", { name: "Use a sample file" }).click();
+  await page.getByRole("button", { name: "Start working" }).click();
+  await expect(page.getByRole("heading", { name: "Ready to write to 11 people" })).toBeVisible();
+  const map = page.getByRole("region", { name: "Workflow" });
+  await expect(map.getByRole("button", { name: /Did they open it/ })).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
+  await shot(page, "8-workflow");
+
+  // Founders get a call instead: a question on the first arrow, which hands them to a person
+  await map.getByRole("button", { name: "Add a step here" }).first().click();
+  await page.getByRole("menuitem", { name: "Question" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByLabel("What should I ask?").selectOption({ label: "Do their details mention certain words?" });
+  await panel.getByLabel("Words, separated by commas").fill("founder, co-founder");
+  await panel.getByLabel("If yes").selectOption({ label: "Finish" });
+  await panel.getByLabel("If no").selectOption({ label: "Email: Introduce yourself and ask one easy question" });
+  await shot(page, "9-step");
+  await panel.getByRole("button", { name: "Done" }).click();
+  await map.getByRole("button", { name: "Add a step here" }).nth(1).click();
+  await page.getByRole("menuitem", { name: "Hand to a person" }).click();
+  await panel.getByLabel("What should happen now?").fill("Call them");
+  await panel.getByRole("button", { name: "Done" }).click();
+  await map.getByRole("button", { name: "Save workflow" }).click();
+  await expect(page.getByText(/You changed the workflow/).last()).toBeVisible();
+  await expect(map.getByRole("button", { name: "Save workflow" })).toBeHidden();
+
+  await page.getByRole("button", { name: "Start the practice run" }).click();
+  await expect(page.getByText(/^Your turn with .*: Call them$/).first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await shot(page, "10-running");
+
+  // Change it halfway: everyone carries on in the new workflow
+  await map.getByRole("button", { name: "Pause and edit" }).click();
+  await map.getByRole("button", { name: /Say goodbye politely/ }).click();
+  await panel.getByLabel("What should this email do?").fill("Offer a free trial");
+  await panel.getByRole("button", { name: "Done" }).click();
+  await map.getByRole("button", { name: "Save workflow" }).click();
+  await expect(page.getByText(/I am writing new emails for \d+ leads?\.$/)).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("Practice run finished")).toBeVisible({ timeout: 60_000 });
+  await expect(map.getByRole("button", { name: /Offer a free trial/ })).toContainText(/[1-9]\d* sent/);
+  await shot(page, "11-finished");
   expect(errors).toEqual([]);
 });
 

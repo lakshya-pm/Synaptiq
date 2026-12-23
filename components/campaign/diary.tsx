@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  Ban, BookOpen, CircleAlert, CircleCheck, CirclePause, CirclePlay, FileSpreadsheet, Hand, type LucideIcon, ListChecks, Mail,
-  MessageSquare, PenLine, Reply, Search, Sparkles,
+  Ban, CircleAlert, CircleCheck, CirclePause, CirclePlay, FileSpreadsheet, Hand, type LucideIcon, ListChecks, Mail,
+  MessageSquare, PenLine, Reply, Search, Sparkles, Workflow,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils";
 const ICONS: Record<string, [LucideIcon, string]> = {
   read: [FileSpreadsheet, "text-primary"],
   cleaned: [ListChecks, "text-primary"],
-  planned: [BookOpen, "text-primary"],
+  planned: [Workflow, "text-primary"],
+  changed: [Workflow, "text-primary"],
   researched: [Search, "text-primary"],
   written: [PenLine, "text-primary"],
   skipped: [Ban, "text-warn"],

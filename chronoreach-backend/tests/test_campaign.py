@@ -21,7 +21,7 @@ async def messages(db, **where) -> list[Message]:
 async def test_file_becomes_reviewed_campaign_without_sending(client, db):
     campaign = await prepared(client)
     assert [x["name"] for x in campaign["leads"]] == ["Priya Sharma", "Rahul Mehta"]
-    assert len(campaign["plan"]) == 3 and campaign["stats"]["ready"] == 2
+    assert campaign["most"] == {"emails": 3, "days": 6} and campaign["stats"]["ready"] == 2
     assert campaign["stats"]["sent"] == 0
 
     work = (await client.get(f"/api/campaigns/{campaign['id']}/leads/{campaign['leads'][0]['id']}")).json()
@@ -88,11 +88,13 @@ async def test_ai_writes_judges_and_never_leaves_placeholders(client, ai):
         return {"fit": "low" if low else "high", "fit_reason": "Because",
                 "emails": [{"subject": "Hi", "body": body}] * 2}
 
-    ai.answers = {"LeadWork": work, "Plan": {"name": "Support teams", "emails": [
-        {"wait_hours": 0, "purpose": "Hello"}, {"wait_hours": 1, "purpose": "Follow up"}]}}
+    ai.answers = {"LeadWork": work, "Design": {"name": "Support teams", "why": "Two are enough.", "steps": [
+        {"id": "a", "type": "email", "purpose": "Hello", "next": "b"},
+        {"id": "b", "type": "wait", "hours": 1, "next": "c"},
+        {"id": "c", "type": "email", "purpose": "Follow up"}]}}
     campaign = await prepared(client)
     assert campaign["name"] == "Support teams"
-    assert campaign["plan"][1]["wait_hours"] == 24  # never two emails within a day
+    assert campaign["workflow"][1]["hours"] == 24  # never two emails within a day
     priya, rahul = campaign["leads"]
     assert (priya["fit"], priya["status"]) == ("high", "ready")
     # A draft with an unfilled placeholder is thrown away, along with its verdict
@@ -101,7 +103,7 @@ async def test_ai_writes_judges_and_never_leaves_placeholders(client, ai):
 
 
 async def test_poor_fit_is_left_out_until_included(client, ai, db):
-    ai.answers = {"LeadWork": {"fit": "low", "fit_reason": "A student", "emails": [{"subject": "s", "body": "b"}] * 3}}
+    ai.answers = {"LeadWork": {"fit": "low", "fit_reason": "A student", "emails": [{"subject": "s", "body": "b"}] * 4}}
     campaign = await prepared(client)
     url = f"/api/campaigns/{campaign['id']}"
     assert campaign["stats"]["skipped"] == 2
@@ -114,7 +116,7 @@ async def test_poor_fit_is_left_out_until_included(client, ai, db):
 
 async def test_change_request_in_plain_words(client, ai):
     ai.answers = {"LeadWork": lambda p: {"fit": "high", "fit_reason": "", "emails": [
-        {"subject": "s", "body": "short" if "Keep it short" in p else "long"}] * 3}}
+        {"subject": "s", "body": "short" if "Keep it short" in p else "long"}] * 4}}
     campaign = await prepared(client)
     first, second = (x["id"] for x in campaign["leads"])
     url = f"/api/campaigns/{campaign['id']}"
@@ -126,7 +128,7 @@ async def test_change_request_in_plain_words(client, ai):
     after = (await client.get(url)).json()
     assert after["status"] == "review" and [x["status"] for x in after["leads"]] == ["ready", "skipped"]
     work = (await client.get(f"{url}/leads/{first}")).json()
-    assert [m["body"] for m in work["messages"]] == ["short"] * 3
+    assert [m["body"] for m in work["messages"]] == ["short"] * 4
 
 
 async def test_edited_email_is_what_goes_out(client, db):
@@ -140,7 +142,7 @@ async def test_edited_email_is_what_goes_out(client, db):
     await ticks(1)
     sent = (await messages(db, id=msg["id"]))[0]
     assert (sent.status, sent.body, sent.source) == ("sent", "Mine! Buy now!", "person")
-    follow_up = (await messages(db, enrollment_id=sent.enrollment_id, step=1))[0]
+    follow_up = (await messages(db, enrollment_id=sent.enrollment_id, node="bye"))[0]
     assert follow_up.subject == "Re: My subject"
     assert (await client.put(f"/api/messages/{msg['id']}", json={"subject": "x", "body": "y"})).status_code == 409
 
@@ -160,17 +162,17 @@ async def test_pause_holds_everything(client, db):
 async def test_two_workers_never_take_the_same_lead(client):
     campaign = await prepared(client)
     await client.post(f"/api/campaigns/{campaign['id']}/approve", json={})
-    first, second = await queue.claim("active", ("running",), 10), await queue.claim("active", ("running",), 10)
+    first, second = await queue.claim_sending(10), await queue.claim_sending(10)
     assert len(first) == 2 and second == []
 
 
 async def test_crash_while_sending_is_reported_not_repeated(client, db):
     campaign = await prepared(client)
     await client.post(f"/api/campaigns/{campaign['id']}/approve", json={})
-    await db.execute(update(Message).where(Message.step == 0).values(status="sending"))
+    await db.execute(update(Message).where(Message.node == "intro").values(status="sending"))
     await db.commit()
     await ticks(1)
-    assert {m.status for m in await messages(db, step=0)} == {"failed"}
+    assert {m.status for m in await messages(db, node="intro")} == {"failed"}
     rows = (await client.get(f"/api/campaigns/{campaign['id']}")).json()["leads"]
     assert {x["status"] for x in rows} == {"failed"} and "may or may not" in rows[0]["note"]
 
@@ -180,7 +182,7 @@ async def test_expired_lock_is_picked_up_again(client, db):
     await client.post(f"/api/campaigns/{campaign['id']}/approve", json={})
     await db.execute(update(Enrollment).values(locked_until=utcnow() - dt.timedelta(seconds=1)))
     await db.commit()
-    assert len(await queue.claim("active", ("running",), 10)) == 2
+    assert len(await queue.claim_sending(10)) == 2
 
 
 async def test_live_needs_everything_in_place(client):

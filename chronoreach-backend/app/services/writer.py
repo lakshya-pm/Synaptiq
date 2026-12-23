@@ -1,4 +1,5 @@
 """Every decision the agent asks a language model to make, and the honest fallback for each."""
+import json
 import re
 from collections.abc import Sequence
 from typing import Literal
@@ -10,19 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models import Campaign, Lead, Message, Workspace
 from app.services import llm
+from app.services import workflow as flow
 from app.services.events import use_quota
-
-MAX_EMAILS = 5
-
-
-class PlannedEmail(BaseModel):
-    wait_hours: float = Field(description="Hours to wait after the email before this one. 0 for the first.")
-    purpose: str = Field(max_length=300, description="What this email should achieve, in one sentence")
+from app.services.workflow import MAX_EMAILS_EACH, Step, WorkflowProblem
 
 
-class Plan(BaseModel):
+class Design(BaseModel):
     name: str = Field(max_length=80, description="A short name for this campaign")
-    emails: list[PlannedEmail] = Field(min_length=1, max_length=MAX_EMAILS)
+    why: str = Field(max_length=300, description="One plain sentence for the customer: why this workflow suits this "
+                                                 "file and offer")
+    steps: list[Step] = Field(description="The first one is where everyone starts")
 
 
 class Email(BaseModel):
@@ -54,8 +52,8 @@ class Changes(BaseModel):
     rewrite_ids: list[int] = Field(default_factory=list, description="Leads whose emails must be rewritten")
     rewrite_everyone: bool = False
     guidance: str = Field(default="", max_length=800, description="How emails should be written from now on")
-    plan: list[PlannedEmail] | None = Field(default=None, max_length=MAX_EMAILS,
-                                            description="The whole new plan, only if the plan changes")
+    workflow: list[Step] | None = Field(default=None, description="The whole new workflow, only if it changes. Keep "
+                                                                  "the id and purpose of every step that stays.")
 
 
 class ReplyDecision(BaseModel):
@@ -111,19 +109,25 @@ def has_placeholder(text: str) -> bool:
     return bool(_PLACEHOLDER.search(text))
 
 
-# ── Planning ───────────────────────────────────────────────────────────────
+# ── Designing the workflow ─────────────────────────────────────────────────
 
 _WORDS = {"one": 1, "single": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 _NUM = r"(\d{1,2}|" + "|".join(_WORDS) + r")"
-_PURPOSES = ["Introduce yourself and ask one easy question", "Follow up with one new, useful angle",
-             "Say goodbye politely and leave the door open"]
+HOW_WORKFLOWS_WORK = f"""How a workflow works:
+- Everyone starts at the first step and follows the links. A path finishes at "end" or at a person step.
+- Paths may split at a check and come together again. They must never go round in a circle.
+- Put a wait between two emails, and before asking whether someone opened an email.
+- Nobody gets more than {MAX_EMAILS_EACH} emails, and there are at most {flow.MAX_EMAILS} email steps in all.
+- When someone replies, their path stops and the reply is answered separately, so do not plan for replies."""
 
 
 def _number(text: str) -> int:
     return _WORDS.get(text) or int(text)
 
 
-def plan_from_rules(brief: str) -> list[dict]:
+def workflow_from_rules(brief: str) -> list[dict]:
+    """A sensible workflow without AI: as many emails as the brief asks for. The second depends on whether they opened
+    the first."""
     text, count, wait = brief.lower(), 3, 72
     if m := re.search(rf"\b{_NUM}[ -](?:step|email|touch|part|message)", text):
         count = _number(m[1])
@@ -132,26 +136,54 @@ def plan_from_rules(brief: str) -> list[dict]:
     if m := re.search(rf"\b(?:every|wait|after)\s+{_NUM}[ -]?(hour|day|week)s?\b|"
                       rf"\b{_NUM}[ -](day|week)s? (?:apart|between)", text):
         wait = _number(m[1] or m[3]) * {"hour": 1, "day": 24, "week": 168}[m[2] or m[4]]
-    count = min(max(count, 1), MAX_EMAILS)
-    purposes = [_PURPOSES[0], *[_PURPOSES[1]] * (count - 2), _PURPOSES[2]][:count]
-    return clean_plan([{"wait_hours": wait, "purpose": p} for p in purposes])
+    count = min(max(count, 1), MAX_EMAILS_EACH)
+
+    def email(id_: str, purpose: str, following: str = flow.END) -> Step:
+        return Step(id=id_, type="email", purpose=purpose, next=following)
+
+    steps = [email("intro", "Introduce yourself and ask one easy question", "wait1" if count > 1 else flow.END)]
+    if count == 2:
+        steps += [Step(id="wait1", type="wait", hours=wait, next="bye")]
+    if count > 2:
+        steps += [Step(id="wait1", type="wait", hours=wait, next="opened"),
+                  Step(id="opened", type="check", check="opened", yes="warm", no="again"),
+                  email("warm", "They read the first email, so suggest one easy next step", "wait2"),
+                  email("again", "They may have missed the first email, so say it again in two lines", "wait2")]
+    for i in range(2, count):
+        last = i == count - 1
+        steps.append(Step(id=f"wait{i}", type="wait", hours=wait, next="bye" if last else f"more{i}"))
+        if not last:
+            steps.append(email(f"more{i}", "Follow up with one new, useful angle", f"wait{i + 1}"))
+    if count > 1:
+        steps.append(email("bye", "Say goodbye politely and leave the door open"))
+    return flow.tidy(steps)
 
 
-def clean_plan(emails: list[dict]) -> list[dict]:
-    return [{"wait_hours": 0 if i == 0 else min(max(float(e["wait_hours"]), 24), 24 * 60),
-             "purpose": str(e["purpose"])[:300]} for i, e in enumerate(emails[:MAX_EMAILS])]
-
-
-async def make_plan(db: AsyncSession, ws: Workspace, campaign: Campaign, sample: list[Lead]) -> tuple[str, list[dict]]:
-    people = "\n".join(f"{x.title or 'unknown role'} at {x.company or 'unknown company'}" for x in sample[:15])
-    result = await llm.ask(
-        db, ws.id, RULES,
-        "Plan a cold email sequence for this campaign. Three emails, three or four days apart, is a good default; "
-        "follow the brief if it asks for something else. The sequence stops by itself when someone replies.\n\n"
-        f"{_about_sender(ws, campaign)}\n\nSome of the readers:\n<data>\n{people}\n</data>", Plan)
-    if result:
-        return result.name, clean_plan([e.model_dump() for e in result.emails])
-    return "", plan_from_rules(campaign.brief)
+async def design_workflow(db: AsyncSession, ws: Workspace, campaign: Campaign,
+                          sample: list[Lead]) -> tuple[str, str, list[dict]]:
+    """Returns a name for the campaign, why the workflow looks as it does, and the workflow."""
+    people = "\n".join(" | ".join(filter(None, [x.title or "unknown role", x.company or "unknown company",
+                                                " ".join(x.notes.split())[:200]])) for x in sample)
+    prompt = "\n\n".join([
+        "Design the outreach workflow for this file of leads. It decides who gets which email, and when.",
+        HOW_WORKFLOWS_WORK,
+        "Fit it to these readers and this offer. Split the path only where different people really need a different "
+        "email or no email, such as decision makers and others, or those who opened and those who did not. Most people "
+        "should get two to four emails, three or four days apart. If the brief asks for something else, do that.",
+        "" if ws.track_opens or ws.is_demo else "Opens are not tracked for this customer, so do not use that check.",
+        _about_sender(ws, campaign),
+        f"Some of the readers (job title | company | notes):\n<data>\n{people}\n</data>"])
+    problem = ""
+    for _ in range(2):  # the agent gets one chance to correct itself
+        result = await llm.ask(db, ws.id, RULES, prompt + (
+            problem and f"\n\nYour last workflow could not run: {problem}"), Design)
+        if not result:
+            break
+        try:
+            return result.name, result.why, flow.tidy(result.steps, repair=True)
+        except WorkflowProblem as exc:
+            problem = str(exc)
+    return "", "", workflow_from_rules(campaign.brief)
 
 
 # ── Researching and writing ────────────────────────────────────────────────
@@ -193,7 +225,7 @@ async def research(db: AsyncSession, ws: Workspace, lead: Lead) -> bool:
     return True
 
 
-def template_emails(ws: Workspace, campaign: Campaign, lead: Lead) -> list[Email]:
+def template_emails(ws: Workspace, campaign: Campaign, lead: Lead, steps: list[dict]) -> list[Email]:
     """Plain, truthful emails built only from what the customer told us. Used when no AI is available."""
     hi = f"Hi {lead.first_name}," if lead.first_name else "Hello,"
     # The rest of a brief tends to be instructions for us ("three emails, only founders"), not something to send
@@ -206,27 +238,41 @@ def template_emails(ws: Workspace, campaign: Campaign, lead: Lead) -> list[Email
               f"Is this something you look after at {company}, or is there someone better to ask?{book}")
     last = (f"This is my last note about {ws.company_name}. If the timing is wrong, no problem at all.\n\n"
             f"If you would like to talk, just reply to this email.{book}")
-    count = len(campaign.plan or [])
-    bodies = [first, *[middle] * (count - 2), last][:count]
-    return [Email(subject=f"{ws.company_name} and {company}", body=f"{hi}\n\n{b}\n\nBest,\n{ws.sender_name}")
-            for b in bodies]
+    again = (f"My last email may have come at a busy time, so here it is in short. I'm with {ws.company_name}. {offer}."
+             f"\n\nIs this worth a look for {company}?")
+    before = flow.emails_before(campaign.workflow)
+
+    def body(step: dict) -> str:
+        if not before[step["id"]]:
+            return first
+        if not flow.emails(flow.in_order(campaign.workflow, step["id"])[1:]):
+            return last
+        return again if "have not opened" in flow.when(campaign.workflow, step["id"]) else middle
+
+    return [Email(subject=f"{ws.company_name} and {company}", body=f"{hi}\n\n{body(s)}\n\nBest,\n{ws.sender_name}")
+            for s in steps]
 
 
-async def work_on_lead(db: AsyncSession, ws: Workspace, campaign: Campaign, lead: Lead) -> tuple[LeadWork, str]:
-    """Judge the fit and write the whole sequence. Returns the work and its source ("ai" or "template")."""
-    plan = "\n".join(f"Email {i + 1}: {p['purpose']}" + (f" (sent {p['wait_hours'] / 24:g} days later)" if i else "")
-                     for i, p in enumerate(campaign.plan))
+async def work_on_lead(db: AsyncSession, ws: Workspace, campaign: Campaign, lead: Lead, steps: list[dict],
+                       written: Sequence[Message] = ()) -> tuple[LeadWork, str]:
+    """Judge the fit and write the emails for these steps. Returns the work and its source ("ai" or "template")."""
+    count = len(steps)
+    plan = "\n".join(f"Email {i + 1} ({flow.when(campaign.workflow, s['id'])}): {s['purpose']}"
+                     for i, s in enumerate(steps))
     prompt = "\n\n".join(filter(None, [
-        f"Judge how well this reader fits the offer, then write exactly {len(campaign.plan)} emails to them.",
+        f"Judge how well this reader fits the offer, then write exactly {count} email{'s' if count > 1 else ''} to "
+        "them, in the order below. Emails with different conditions are alternatives: the reader gets only one of "
+        "them.",
         "Fit is low only when there is a clear reason the offer cannot matter to them. Missing details alone mean "
         "medium.",
-        f"The plan:\n{plan}",
+        f"The emails:\n{plan}",
         "The first email is under 90 words, opens with something specific to the reader and ends with one easy "
-        "question. Later emails are shorter, each adds something new, and none complains about silence. If you mention "
-        "recent news, link it naturally to the offer.",
+        "question. Later emails are shorter, each adds something new, and none complains about silence or says that "
+        "you can see whether they opened an email. If you mention recent news, link it naturally to the offer.",
+        written and "Already written for this reader, so fit in with these:\n" + _data(
+            [(m.purpose or "Email", m.body) for m in written]),
         tone(ws.persona), campaign.guidance and f"The customer also asked: {campaign.guidance}",
         _about_sender(ws, campaign), _about_lead(lead)]))
-    count = len(campaign.plan)
     best, problem = None, ""
     for _ in range(2):  # the agent gets one chance to correct itself
         again = problem and f"\n\nYour last try was refused: {problem}. " \
@@ -242,7 +288,7 @@ async def work_on_lead(db: AsyncSession, ws: Workspace, campaign: Campaign, lead
             break
     if best:
         return best, "ai"
-    return LeadWork(fit="medium", fit_reason="", emails=template_emails(ws, campaign, lead)), "template"
+    return LeadWork(fit="medium", fit_reason="", emails=template_emails(ws, campaign, lead, steps)), "template"
 
 
 async def plan_changes(db: AsyncSession, ws: Workspace, campaign: Campaign, people: list[tuple[int, str, str]],
@@ -251,9 +297,11 @@ async def plan_changes(db: AsyncSession, ws: Workspace, campaign: Campaign, peop
     return await llm.ask(
         db, ws.id, RULES,
         "The customer is reviewing the campaign you prepared and asks for a change. Decide what to change. Rewrite "
-        "emails only when their wording must change; a new number of emails always needs rewrite_everyone. Do nothing "
-        "beyond the request, and if it cannot be done with these fields, say so in the answer.\n\n"
-        f"Request: {request}\n\nCurrent plan: {campaign.plan}\n\n{_about_sender(ws, campaign)}\n\n"
+        "emails only when their wording must change; emails for new or changed workflow steps are written by "
+        "themselves. Do nothing beyond the request, and if it cannot be done with these fields, say so in the "
+        "answer.\n\n"
+        f"{HOW_WORKFLOWS_WORK}\n\nRequest: {request}\n\nCurrent workflow: {json.dumps(campaign.workflow)}\n\n"
+        f"{_about_sender(ws, campaign)}\n\n"
         f"Leads (id | status | who):\n<data>\n{rows}\n</data>", Changes)
 
 

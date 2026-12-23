@@ -12,7 +12,7 @@ def writes(**bodies):
     def work(prompt):
         body = next((text for name, text in bodies.items() if name in prompt), "Hello, is this useful for you?")
         fit = "low" if body == "low" else "high"
-        return {"fit": fit, "fit_reason": "Because", "emails": [{"subject": "Tickets", "body": body}] * 3}
+        return {"fit": fit, "fit_reason": "Because", "emails": [{"subject": "Tickets", "body": body}] * 4}
     return {"LeadWork": work}
 
 
@@ -61,7 +61,7 @@ async def test_unsafe_emails_and_poor_fits_are_held_back(ready, smtp, ai, db):  
 async def test_an_email_the_agent_corrected_goes_out(ready, smtp, ai):  # noqa: F811
     def work(prompt):
         body = "Better now" if "Your last try was refused" in prompt else "We saved others $900"
-        return {"fit": "high", "fit_reason": "", "emails": [{"subject": "Hi", "body": body}] * 3}
+        return {"fit": "high", "fit_reason": "", "emails": [{"subject": "Hi", "body": body}] * 4}
     ai.answers = {"LeadWork": work}
     assert (await started(ready, autopilot="live"))["stats"]["active"] == 2
 

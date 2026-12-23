@@ -25,8 +25,7 @@ export function Approval({ campaign, wantsLive, busy, onApprove }: Props) {
   const [live, setLive] = useState(wantsLive && !me?.demo);
   const [autoReply, setAutoReply] = useState(campaign.auto_reply);
   const { ready, skipped } = campaign.stats;
-  const emails = campaign.plan?.length ?? 0;
-  const days = Math.round((campaign.plan ?? []).reduce((sum, p) => sum + p.wait_hours, 0) / 24);
+  const { emails, days } = campaign.most ?? { emails: 0, days: 0 };
 
   const missing = me ? missingForLive(me) : [];
   const blocked = live && missing.length > 0;

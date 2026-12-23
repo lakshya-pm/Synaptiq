@@ -58,7 +58,7 @@ def upgrade() -> None:
         sa.Column("simulated", sa.Boolean(), nullable=False),
         sa.Column("brief", sa.Text(), nullable=False),
         sa.Column("guidance", sa.Text(), nullable=False),
-        sa.Column("plan", sa.JSON(none_as_null=True), nullable=True),
+        sa.Column("workflow", sa.JSON(none_as_null=True), nullable=True),
         sa.Column("autopilot", sa.String(length=8), nullable=False),
         sa.Column("auto_reply", sa.Boolean(), nullable=False),
         sa.Column("created_at", app.models.UTCDateTime(timezone=True), nullable=False),
@@ -141,7 +141,8 @@ def upgrade() -> None:
         sa.Column("campaign_id", sa.Integer(), nullable=False),
         sa.Column("lead_id", sa.Integer(), nullable=False),
         sa.Column("status", sa.String(length=20), nullable=False),
-        sa.Column("step", sa.Integer(), nullable=False),
+        sa.Column("path", sa.JSON(), nullable=False),
+        sa.Column("write_at", app.models.UTCDateTime(timezone=True), nullable=True),
         sa.Column("fit", sa.String(length=8), nullable=False),
         sa.Column("fit_reason", sa.String(length=500), nullable=False),
         sa.Column("outcome", sa.String(length=20), nullable=False),
@@ -159,6 +160,7 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_enrollments_campaign_id"), ["campaign_id"], unique=False)
         batch_op.create_index("ix_enrollments_due", ["status", "run_at"], unique=False)
         batch_op.create_index(batch_op.f("ix_enrollments_lead_id"), ["lead_id"], unique=False)
+        batch_op.create_index("ix_enrollments_to_write", ["write_at"], unique=False)
         batch_op.create_index(batch_op.f("ix_enrollments_workspace_id"), ["workspace_id"], unique=False)
 
     op.create_table(
@@ -210,7 +212,8 @@ def upgrade() -> None:
         sa.Column("lead_id", sa.Integer(), nullable=False),
         sa.Column("direction", sa.String(length=3), nullable=False),
         sa.Column("kind", sa.String(length=16), nullable=False),
-        sa.Column("step", sa.Integer(), nullable=True),
+        sa.Column("node", sa.String(length=40), nullable=True),
+        sa.Column("purpose", sa.String(length=300), nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("source", sa.String(length=16), nullable=False),
         sa.Column("subject", sa.String(length=300), nullable=False),
@@ -233,7 +236,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["lead_id"], ["leads.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("enrollment_id", "kind", "step"),
+        sa.UniqueConstraint("enrollment_id", "kind", "node"),
         sa.UniqueConstraint("token"),
     )
     with op.batch_alter_table("messages", schema=None) as batch_op:
@@ -275,6 +278,7 @@ def downgrade() -> None:
     op.drop_table("events")
     with op.batch_alter_table("enrollments", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_enrollments_workspace_id"))
+        batch_op.drop_index("ix_enrollments_to_write")
         batch_op.drop_index(batch_op.f("ix_enrollments_lead_id"))
         batch_op.drop_index("ix_enrollments_due")
         batch_op.drop_index(batch_op.f("ix_enrollments_campaign_id"))

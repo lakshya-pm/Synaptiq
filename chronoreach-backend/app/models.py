@@ -162,8 +162,8 @@ class Campaign(Base):
     brief: Mapped[str] = mapped_column(Text, default="")
     # What the customer told the agent to change during review
     guidance: Mapped[str] = mapped_column(Text, default="")
-    # [{"wait_hours": 0, "purpose": "..."}, ...], one entry per email
-    plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
+    # The steps every lead goes through, designed by the agent and editable: see services/workflow.py
+    workflow: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
     # Start without waiting for an approval: "" (ask first) | practice | live. Cleared once it has been used.
     autopilot: Mapped[str] = mapped_column(String(8), default="")
     # The agent answers replies by itself when it is sure of the answer
@@ -180,15 +180,20 @@ class Enrollment(Base):
     __table_args__ = (
         UniqueConstraint("campaign_id", "lead_id"),
         Index("ix_enrollments_due", "status", "run_at"),
+        Index("ix_enrollments_to_write", "write_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     workspace_id: Mapped[int] = _fk("workspaces.id", index=True)
     campaign_id: Mapped[int] = _fk("campaigns.id", index=True)
     lead_id: Mapped[int] = _fk("leads.id", index=True)
-    # preparing | ready | active | skipped | completed | replied | stopped | failed
+    # preparing | ready | active | skipped | completed | handed | replied | stopped | failed
     status: Mapped[str] = mapped_column(String(20), default="preparing")
-    step: Mapped[int] = mapped_column(default=0)
+    # The workflow steps they have been through. The last one is where they are now.
+    path: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # When to write their emails, while there are any to write. Independent of the status, because a change to the
+    # workflow can need new emails for someone who is halfway.
+    write_at: Mapped[dt.datetime | None] = mapped_column(UTCDateTime, default=utcnow)
     fit: Mapped[str] = mapped_column(String(8), default="")  # high | medium | low
     fit_reason: Mapped[str] = mapped_column(String(500), default="")
     outcome: Mapped[str] = mapped_column(String(20), default="")  # what they answered
@@ -202,7 +207,7 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         Index("ix_messages_workspace_status", "workspace_id", "status"),
-        UniqueConstraint("enrollment_id", "kind", "step"),
+        UniqueConstraint("enrollment_id", "kind", "node"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -212,7 +217,8 @@ class Message(Base):
     lead_id: Mapped[int] = _fk("leads.id", index=True)
     direction: Mapped[str] = mapped_column(String(3), default="out")  # out | in
     kind: Mapped[str] = mapped_column(String(16), default="sequence")  # sequence | reply
-    step: Mapped[int | None] = mapped_column()  # which email of the sequence, from 0
+    node: Mapped[str | None] = mapped_column(String(40))  # the workflow step this email belongs to
+    purpose: Mapped[str] = mapped_column(String(300), default="")  # what that step asked for when it was written
     # out: draft | approved | sending | sent | failed | rejected     in: received
     status: Mapped[str] = mapped_column(String(16), default="draft")
     source: Mapped[str] = mapped_column(String(16), default="")  # ai | template | person

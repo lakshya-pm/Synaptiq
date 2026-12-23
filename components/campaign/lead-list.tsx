@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 const FILTERS: { name: string; test: (lead: CampaignLead) => boolean }[] = [
   { name: "Everyone", test: () => true },
   { name: "Replied", test: (lead) => lead.outcome !== "" },
+  { name: "Your turn", test: (lead) => lead.status === "handed" },
   { name: "Left out", test: (lead) => lead.status === "skipped" },
   { name: "Problems", test: (lead) => lead.status === "failed" },
 ];
@@ -41,18 +42,18 @@ export function LeadList({ campaign, onOpen }: { campaign: CampaignDetail; onOpe
       </div>
       <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {current.leads.map((lead) => (
-          <Row key={lead.id} lead={lead} emails={campaign.plan?.length ?? 0} onOpen={onOpen} />
+          <Row key={lead.id} lead={lead} onOpen={onOpen} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Row({ lead, emails, onOpen }: { lead: CampaignLead; emails: number; onOpen: (id: number) => void }) {
-  const status = leadStatus(lead, emails);
+function Row({ lead, onOpen }: { lead: CampaignLead; onOpen: (id: number) => void }) {
+  const status = leadStatus(lead);
   const role = [lead.title, lead.company].filter(Boolean).join(", ") || lead.email;
   // The verdict matters while deciding; afterwards what happened matters more
-  const note = lead.status === "skipped" || lead.status === "failed" ? lead.note || lead.fit_reason : lead.fit_reason;
+  const note = ["skipped", "failed", "handed"].includes(lead.status) ? lead.note || lead.fit_reason : lead.fit_reason;
   return (
     <li>
       <button onClick={() => onOpen(lead.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-accent/40 sm:px-5">

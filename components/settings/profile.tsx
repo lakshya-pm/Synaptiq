@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, Field } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAction, useMe } from "@/lib/hooks";
@@ -24,8 +25,6 @@ const LEVELS = {
 
 const nearest = (levels: readonly (readonly [number, string])[], value: number) =>
   levels.reduce((best, level) => (Math.abs(level[0] - value) < Math.abs(best[0] - value) ? level : best))[0];
-
-const selectStyle = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 function zones(current: string): string[] {
   const all = Intl.supportedValuesOf("timeZone");
@@ -105,11 +104,11 @@ export function ProfileSettings({ settings: s, onSaved }: { settings: Settings; 
       <Card className="space-y-4">
         <h2 className="font-semibold">When I may send</h2>
         <Field label="Time zone" htmlFor="timezone">
-          <select id="timezone" name="timezone" defaultValue={s.timezone} className={selectStyle}>
+          <Select id="timezone" name="timezone" defaultValue={s.timezone}>
             {zones(s.timezone).map((zone) => (
               <option key={zone}>{zone}</option>
             ))}
-          </select>
+          </Select>
         </Field>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="From" htmlFor="send_start_hour">
@@ -137,13 +136,13 @@ export function ProfileSettings({ settings: s, onSaved }: { settings: Settings; 
         <div className="grid gap-4 sm:grid-cols-3">
           {(["assertiveness", "warmth"] as const).map((name) => (
             <Field key={name} label={name === "warmth" ? "Tone" : "Approach"} htmlFor={name}>
-              <select id={name} name={name} defaultValue={nearest(LEVELS[name], s.persona[name])} className={selectStyle}>
+              <Select id={name} name={name} defaultValue={nearest(LEVELS[name], s.persona[name])}>
                 {LEVELS[name].map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
           ))}
           <Field label="Language" htmlFor="language">
@@ -163,13 +162,13 @@ export function ProfileSettings({ settings: s, onSaved }: { settings: Settings; 
 
 function Hours({ id, first, value }: { id: string; first: number; value: number }) {
   return (
-    <select id={id} name={id} defaultValue={value} className={selectStyle}>
+    <Select id={id} name={id} defaultValue={value}>
       {Array.from({ length: 24 }, (_, i) => i + first).map((hour) => (
         <option key={hour} value={hour}>
           {String(hour).padStart(2, "0")}:00
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

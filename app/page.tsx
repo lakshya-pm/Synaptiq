@@ -13,12 +13,12 @@ const STEPS = [
     text: "Any column order, any headings. Repeats and broken addresses are left out, and it tells you which.",
   },
   {
-    title: "It studies each person",
-    text: "It looks for recent news about their company, compares them with what you offer, and suggests who to skip.",
+    title: "It designs the workflow",
+    text: "Who gets which email, when, and what happens if they open it. You see it as a map, and changing the map changes what runs.",
   },
   {
-    title: "It writes every email",
-    text: "A first email and follow-ups for each person, using what your spreadsheet says about them.",
+    title: "It studies people and writes",
+    text: "It looks for news about each company, suggests who to skip, and writes every email from what your file says.",
   },
   {
     title: "You approve, or let it fly",

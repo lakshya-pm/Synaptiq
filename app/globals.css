@@ -80,6 +80,22 @@
     opacity: 0;
   }
 }
+/* A lead moving along the workflow. Invisible before and after. */
+@keyframes travel {
+  from {
+    offset-distance: 0%;
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 1;
+  }
+}
+@utility travel {
+  offset-distance: 100%;
+  opacity: 0;
+  animation: travel 0.9s ease-in-out;
+}
 @utility arrive {
   animation: arrive 0.35s ease-out both;
 }

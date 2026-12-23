@@ -8,6 +8,7 @@ from app.agent import timing
 from app.config import Settings
 from app.models import Workspace
 from app.services import lead_import, llm, mailbox, preflight, writer
+from app.services import workflow as flow
 
 
 def _ws(**kw) -> Workspace:
@@ -33,10 +34,10 @@ REAL_NEXT_WINDOW = timing.next_window
 @pytest.mark.parametrize(("brief", "count", "wait"), [
     ("Sell our CRM", 3, 72), ("Send two emails, 5 days apart", 2, 120), ("3 follow-ups every 2 days", 4, 48),
     ("a single email please", 1, None), ("Please send nine-step", 3, 72)])
-def test_plan_without_ai(brief, count, wait):
-    plan = writer.plan_from_rules(brief)
-    assert len(plan) == count and plan[0]["wait_hours"] == 0
-    assert wait is None or plan[1]["wait_hours"] == wait
+def test_workflow_without_ai(brief, count, wait):
+    steps = writer.workflow_from_rules(brief)
+    assert flow.longest(steps)["emails"] == count
+    assert {s["hours"] for s in steps if s["type"] == "wait"} == ({wait} if wait else set())
 
 
 @pytest.mark.parametrize(("text", "expected"), [

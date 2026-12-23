@@ -31,14 +31,14 @@ async def _each(ids: list[int], job: Callable[[int], Awaitable[None]], at_once: 
 
 
 async def prepare_tick() -> None:
-    await prepare.plan_campaigns()
-    await _each(await queue.claim("preparing", ("preparing",), 8), prepare.prepare_lead)
+    await prepare.design_campaigns()
+    await _each(await queue.claim_writing(8), prepare.prepare_lead)
     await prepare.finish_preparing()
 
 
 async def send_tick() -> None:
     global last_tick
-    await _each(await queue.claim("active", ("running",), 25), send.send_next)
+    await _each(await queue.claim_sending(25), send.send_next)
     await send.send_replies()
     await simulate.deliver_answers()
     await send.finish_campaigns()

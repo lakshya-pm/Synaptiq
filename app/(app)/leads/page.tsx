@@ -9,6 +9,7 @@ import { Chip } from "@/components/ui/chip";
 import { Confirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { api, load } from "@/lib/api";
 import { count } from "@/lib/format";
@@ -43,20 +44,20 @@ export default function LeadsPage() {
             setPage(1);
           }}
         />
-        <select
+        <Select
           aria-label="Status"
           value={status}
           onChange={(event) => {
             setStatus(event.target.value);
             setPage(1);
           }}
-          className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+          className="w-auto"
         >
           <option value="">Everyone</option>
           <option value="active">Can be emailed</option>
           <option value="unsubscribed">Unsubscribed</option>
           <option value="bounced">Bounced</option>
-        </select>
+        </Select>
         <Button asChild variant="outline">
           <a href="/api/leads/export" download>
             <Download /> Download CSV

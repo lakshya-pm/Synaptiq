@@ -9,8 +9,3 @@ export function formatTime(iso: string): string {
 }
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** 0 → "Day 1", 72 → "3 days later" */
-export function waitLabel(hours: number, first: boolean): string {
-  return first ? "Day 1" : `${count(Math.max(1, Math.round(hours / 24)), "day")} later, if there is no reply`;
-}

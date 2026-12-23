@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Campaign, Enrollment, Lead, Message, Workspace, utcnow
 from app.services import outbox
+from app.services import workflow as flow
 from app.services.events import log, suppress
 from app.services.mailbox import MailError
 
@@ -66,18 +67,31 @@ async def _step(db: AsyncSession, row: Enrollment) -> None:
         await db.commit()
         return
 
+    steps = campaign.workflow
+    if not row.path:
+        await enter(db, campaign, row, lead, steps[0]["id"])
+        await db.commit()
+    elif (here := flow.find(steps, row.path[-1])) and here["type"] == "wait":  # it is due, so the wait is over
+        await enter(db, campaign, row, lead, here["next"])
+        await db.commit()
+    await db.refresh(row)
+    if row.status != "active" or row.run_at > utcnow():
+        return
+    step = flow.find(steps, row.path[-1])
+    if not step or step["type"] != "email":
+        await _stop(db, row, "The workflow changed, and this lead's step is no longer in it")
+        return
+
     msg = await db.scalar(select(Message).where(
-        Message.enrollment_id == row.id, Message.kind == "sequence", Message.step == row.step))
+        Message.enrollment_id == row.id, Message.kind == "sequence", Message.node == step["id"]))
     if msg and msg.status == "sending":
         msg.status, msg.error = "failed", INTERRUPTED
         log(db, campaign, "problem", f"{lead.name}: {INTERRUPTED}", lead)
         await _stop(db, row, INTERRUPTED)
         return
     if msg and msg.status == "approved":
-        if row.step:
-            previous = await db.scalar(select(Message).where(
-                Message.enrollment_id == row.id, Message.kind == "sequence", Message.step == row.step - 1))
-            msg.in_reply_to = previous.message_id if previous else None
+        before = await _sent(db, row)
+        _join_conversation(msg, before)
         if not await _take_slot(db, ws, campaign, row, msg):
             return
         try:
@@ -85,24 +99,59 @@ async def _step(db: AsyncSession, row: Enrollment) -> None:
         except MailError as exc:
             await _failed(db, ws, campaign, row, lead, msg, exc)
             return
-        await simulate.after_send(db, campaign, row, msg)
-        log(db, campaign, "sent", f"Sent email {row.step + 1} of {len(campaign.plan)} to {lead.name}: “{msg.subject}”",
-            lead)
+        await simulate.after_send(db, campaign, row, msg, len(before))
+        log(db, campaign, "sent", f"Sent email {len(before) + 1} to {lead.name}: “{msg.subject}”", lead)
     elif not msg or msg.status != "sent":  # "sent" means we stopped right after sending: just move on
         await _stop(db, row, (msg.error if msg else "") or "There was no approved email to send")
         return
 
-    # Move on to the next email, unless a reply arrived while this one was going out
-    following = row.step + 1
-    values = {"attempts": 0, "note": "", "step": following}
-    if following >= len(campaign.plan):
-        await queue.move(db, row, "active", "completed", **{**values, "step": row.step})
-    else:
-        hours = campaign.plan[following]["wait_hours"]
-        wait = dt.timedelta(seconds=hours / 24 * get_settings().simulated_day_seconds) if campaign.simulated \
-            else dt.timedelta(hours=hours)
-        await queue.move(db, row, "active", "active", **values, run_at=utcnow() + wait)
+    # Someone may have paused and changed the workflow while this email was going out
+    await db.refresh(campaign)
+    step = flow.find(campaign.workflow, step["id"]) or step
+    await enter(db, campaign, row, lead, step["next"])
     await db.commit()
+
+
+async def _sent(db: AsyncSession, row: Enrollment) -> list[Message]:
+    return list(await db.scalars(select(Message).where(
+        Message.enrollment_id == row.id, Message.kind == "sequence", Message.status == "sent")
+        .order_by(Message.sent_at, Message.id)))
+
+
+def _join_conversation(msg: Message, before: list[Message]) -> None:
+    """A follow-up answers the email before it. Which one that is depends on the path the lead took."""
+    msg.in_reply_to = before[-1].message_id if before else None
+    if msg.subject.startswith("Re: "):
+        first = before[0].subject if before else msg.subject
+        msg.subject = ("Re: " if before else "") + first.removeprefix("Re: ")
+
+
+async def enter(db: AsyncSession, campaign: Campaign, row: Enrollment, lead: Lead, to: str) -> None:
+    """Move a lead to a step, unless a reply arrived meanwhile. Answers any checks on the way. The caller commits."""
+    before = await _sent(db, row)
+    path = flow.walk(campaign.workflow, to, lead, row.fit, opened=bool(before and before[-1].open_count))
+    step = flow.find(campaign.workflow, path[-1])
+    values = {"attempts": 0, "note": "", "path": [*row.path, *path], "run_at": utcnow()}
+    if step and step["type"] == "wait":
+        values["run_at"] += waiting_time(campaign, step["hours"])
+    if not step:
+        await queue.move(db, row, "active", "completed", **values)
+    elif step["type"] == "person":
+        task = step["purpose"] or "Please take over from here"
+        if await queue.move(db, row, "active", "handed", **{**values, "note": task}):
+            log(db, campaign, "needs_you", f"Your turn with {lead.name}: {task}", lead)
+    else:
+        await queue.move(db, row, "active", "active", **values)
+    if len(path) > 1 or not step or step["type"] == "person":  # emails on the other branches will not be needed
+        keep = [s["id"] for s in flow.emails(flow.ahead(campaign.workflow, path[-1], lead, row.fit))]
+        await db.execute(update(Message).where(
+            Message.enrollment_id == row.id, Message.kind == "sequence", Message.status == "approved",
+            Message.node.not_in(keep)).values(status="rejected"))
+
+
+def waiting_time(campaign: Campaign, hours: float) -> dt.timedelta:
+    return dt.timedelta(seconds=hours / 24 * get_settings().simulated_day_seconds) if campaign.simulated \
+        else dt.timedelta(hours=hours)
 
 
 async def _take_slot(db: AsyncSession, ws: Workspace, campaign: Campaign, row: Enrollment, msg: Message) -> bool:
@@ -213,7 +262,8 @@ async def finish_campaigns() -> None:
     async with SessionLocal() as db:
         still_open = select(Enrollment.id).where(Enrollment.campaign_id == Campaign.id, Enrollment.status == "active")
         coming = select(Message.id).where(Message.campaign_id == Campaign.id, or_(
-            Message.sim_reply_at.is_not(None), Message.status.in_(("approved", "sending"))))
+            Message.sim_reply_at.is_not(None),
+            and_(Message.kind == "reply", Message.status.in_(("approved", "sending")))))
         for campaign in (await db.scalars(select(Campaign).where(
                 Campaign.status == "running", ~still_open.exists(), ~coming.exists()))).all():
             campaign.status, campaign.completed_at = "completed", utcnow()

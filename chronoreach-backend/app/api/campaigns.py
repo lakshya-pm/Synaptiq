@@ -1,15 +1,19 @@
+import datetime as dt
+from collections import Counter
+from itertools import pairwise
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import case, delete, distinct, func, select, update
+from sqlalchemy import Row, case, delete, distinct, func, select, update
 
-from app.agent import prepare
+from app.agent import prepare, send
 from app.api.shapes import lead_out, message_out
 from app.config import get_settings
 from app.deps import CurrentWorkspace, Db, owned
 from app.models import Campaign, Enrollment, Event, Lead, Message, Suppression, utcnow
 from app.services import lead_import, writer
+from app.services import workflow as flow
 from app.services.events import log
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
@@ -25,17 +29,21 @@ class Request(BaseModel):
     text: str = Field(min_length=2, max_length=1000)
 
 
+class Workflow(BaseModel):
+    steps: list[flow.Step] = Field(max_length=100)
+
+
 async def stats(db, campaign_ids: list[int]) -> dict[int, dict]:
-    result = {i: {"leads": 0, "preparing": 0, "ready": 0, "skipped": 0, "active": 0, "failed": 0, "contacted": 0,
-                  "sent": 0, "opened": 0, "replied": 0, "interested": 0, "unsubscribed": 0, "needs_you": 0}
-              for i in campaign_ids}
+    names = ("leads", "preparing", "ready", "skipped", "active", "handed", "failed", "contacted", "sent", "opened",
+             "replied", "interested", "unsubscribed", "needs_you")
+    result = {i: dict.fromkeys(names, 0) for i in campaign_ids}
     rows = await db.execute(select(Enrollment.campaign_id, Enrollment.status, Enrollment.outcome, func.count())
                             .where(Enrollment.campaign_id.in_(campaign_ids))
                             .group_by(Enrollment.campaign_id, Enrollment.status, Enrollment.outcome))
     for id_, status, outcome, count in rows:
         r = result[id_]
         r["leads"] += count
-        if status in ("preparing", "ready", "skipped", "active", "failed"):
+        if status in ("ready", "skipped", "active", "handed", "failed"):
             r[status] += count
         if outcome:
             r["replied"] += count
@@ -43,6 +51,10 @@ async def stats(db, campaign_ids: list[int]) -> dict[int, dict]:
             r["interested"] += count
         if outcome == "unsubscribe":
             r["unsubscribed"] += count
+    rows = await db.execute(select(Enrollment.campaign_id, func.count()).where(
+        Enrollment.campaign_id.in_(campaign_ids), Enrollment.write_at.is_not(None)).group_by(Enrollment.campaign_id))
+    for id_, count in rows:
+        result[id_]["preparing"] = count
     out = Message.kind == "sequence"
     rows = await db.execute(
         select(Message.campaign_id,
@@ -59,9 +71,9 @@ async def stats(db, campaign_ids: list[int]) -> dict[int, dict]:
 
 def _out(campaign: Campaign, numbers: dict) -> dict:
     shape = {k: getattr(campaign, k) for k in ("id", "name", "status", "pause_reason", "simulated", "brief", "guidance",
-                                               "plan", "auto_reply", "autopilot", "created_at", "started_at",
+                                               "workflow", "auto_reply", "autopilot", "created_at", "started_at",
                                                "completed_at")}
-    return {**shape, "stats": numbers}
+    return {**shape, "most": flow.longest(campaign.workflow) if campaign.workflow else None, "stats": numbers}
 
 
 async def _one(db, campaign: Campaign) -> dict:
@@ -166,13 +178,41 @@ async def create_campaign(
 @router.get("/{campaign_id}")
 async def get_campaign(campaign_id: int, ws: CurrentWorkspace, db: Db) -> dict:
     campaign = await owned(db, Campaign, campaign_id, ws)
-    rows = await db.execute(select(Enrollment, Lead).join(Lead, Lead.id == Enrollment.lead_id)
-                            .where(Enrollment.campaign_id == campaign.id).order_by(Enrollment.id))
+    rows = (await db.execute(select(Enrollment, Lead).join(Lead, Lead.id == Enrollment.lead_id)
+                            .where(Enrollment.campaign_id == campaign.id).order_by(Enrollment.id))).all()
+    # The last email each lead got is the one a reply belongs to
+    newest = func.row_number().over(partition_by=Message.enrollment_id, order_by=(Message.sent_at.desc(),
+                                                                                  Message.id.desc()))
+    emails = (await db.execute(select(Message.enrollment_id, Message.node, Message.open_count, newest == 1).where(
+        Message.campaign_id == campaign.id, Message.kind == "sequence", Message.status == "sent"))).all()
+    sent = Counter(e.enrollment_id for e in emails)
     leads = [{"id": e.id, "lead_id": lead.id, "name": lead.name, "email": lead.email, "company": lead.company,
-              "title": lead.title, "status": e.status, "step": e.step, "fit": e.fit, "fit_reason": e.fit_reason,
+              "title": lead.title, "status": e.status, "at": e.path[-1] if e.path else None,
+              "emails": sent.get(e.id, 0), "writing": e.write_at is not None, "fit": e.fit, "fit_reason": e.fit_reason,
               "outcome": e.outcome, "note": e.note, "next_at": e.run_at if e.status == "active" else None}
              for e, lead in rows]
-    return {**await _one(db, campaign), "leads": leads}
+    return {**await _one(db, campaign), "leads": leads, "progress": _progress(campaign, [e for e, _ in rows], emails)}
+
+
+def _progress(campaign: Campaign, rows: list[Enrollment], emails: list[Row]) -> dict:
+    """How far everyone has come in the workflow, for the canvas."""
+    steps = {s["id"]: {"been": 0, "here": 0, "sent": 0, "opened": 0, "replied": 0}
+             for s in [*(campaign.workflow or []), {"id": flow.END}]}
+    links: Counter[tuple[str, str]] = Counter()
+    for row in rows:
+        path = [p for p in row.path if p in steps]
+        for at in path:
+            steps[at]["been"] += 1
+        links.update(pairwise(path))
+        if row.status == "active" and campaign.workflow:
+            steps[path[-1] if path else campaign.workflow[0]["id"]]["here"] += 1
+    replied = {row.id for row in rows if row.outcome}
+    for enrollment_id, node, opened, last in emails:
+        if node in steps:
+            steps[node]["sent"] += 1
+            steps[node]["opened"] += opened > 0
+            steps[node]["replied"] += last and enrollment_id in replied
+    return {"steps": steps, "links": [{"from": a, "to": b, "count": n} for (a, b), n in links.items()]}
 
 
 @router.get("/{campaign_id}/events")
@@ -196,10 +236,18 @@ async def _enrollment(db, campaign: Campaign, enrollment_id: int) -> Enrollment:
 @router.get("/{campaign_id}/leads/{enrollment_id}")
 async def get_lead_work(campaign_id: int, enrollment_id: int, ws: CurrentWorkspace, db: Db) -> dict:
     row = await _enrollment(db, await owned(db, Campaign, campaign_id, ws), enrollment_id)
-    messages = await db.scalars(select(Message).where(Message.enrollment_id == row.id).order_by(Message.id))
+    campaign = await db.get(Campaign, row.campaign_id)
+    place = {s["id"]: i for i, s in enumerate(flow.in_order(campaign.workflow))} if campaign.workflow else {}
+    messages = sorted(
+        [m for m in await db.scalars(select(Message).where(Message.enrollment_id == row.id).order_by(Message.id))
+         if not (m.kind == "reply" and m.status == "rejected")],
+        # What has happened first, then what is still to come in the order of the workflow
+        key=lambda m: (0, m.sent_at or m.created_at, 0) if m.status in ("sent", "received") or m.kind == "reply"
+        else (1, m.created_at.min.replace(tzinfo=dt.UTC), place.get(m.node, 99)))
     return {"id": row.id, "status": row.status, "fit": row.fit, "fit_reason": row.fit_reason, "note": row.note,
             "outcome": row.outcome, "lead": lead_out(await db.get(Lead, row.lead_id)),
-            "messages": [message_out(m) for m in messages if not (m.kind == "reply" and m.status == "rejected")]}
+            "messages": [message_out(m) | {"when": flow.when(campaign.workflow, m.node) if m.node in place else ""}
+                         for m in messages]}
 
 
 @router.post("/{campaign_id}/leads/{enrollment_id}/{action}")
@@ -218,7 +266,7 @@ async def change_lead(campaign_id: int, enrollment_id: int, action: Literal["inc
     elif action == "exclude" and row.status == "ready":
         row.status, row.note = "skipped", "Left out by you"
     elif action == "exclude" and row.status == "active":
-        row.status, row.note = "stopped", "Stopped by you"
+        row.status, row.note, row.write_at = "stopped", "Stopped by you", None
         await db.execute(update(Message).where(
             Message.enrollment_id == row.id, Message.kind == "sequence", Message.status == "approved")
             .values(status="rejected"))
@@ -278,6 +326,8 @@ async def resume(campaign_id: int, ws: CurrentWorkspace, db: Db) -> dict:
         raise HTTPException(409, "This campaign is not paused.")
     if not campaign.simulated and not ws.mailbox_connected:
         raise HTTPException(400, "Connect your mailbox first.")
+    if await _writing(db, campaign):
+        raise HTTPException(409, "I am still writing emails for the changed workflow. Give me a moment.")
     campaign.status, campaign.pause_reason = "running", ""
     log(db, campaign, "resumed", "Carrying on.")
     await db.commit()
@@ -290,16 +340,63 @@ async def reset(campaign_id: int, ws: CurrentWorkspace, db: Db) -> dict:
     campaign = await owned(db, Campaign, campaign_id, ws)
     if not campaign.simulated or campaign.status not in ("running", "paused", "completed"):
         raise HTTPException(409, "Only a simulation can be started again.")
-    campaign.status, campaign.started_at, campaign.completed_at = "review", None, None
+    campaign.started_at = campaign.completed_at = None
     await db.execute(delete(Message).where(Message.campaign_id == campaign.id, Message.kind == "reply"))
     await db.execute(update(Message).where(Message.campaign_id == campaign.id).values(
         status="draft", message_id=None, in_reply_to=None, open_count=0, sent_at=None, sim_reply="",
         sim_reply_at=None, error=""))
     await db.execute(update(Enrollment).where(
         Enrollment.campaign_id == campaign.id,
-        Enrollment.status.in_(("active", "completed", "replied", "stopped"))).values(
-        status="ready", step=0, outcome="", note="", attempts=0, run_at=utcnow()))
-    log(db, campaign, "ready", "Back to the start. The same emails are waiting for your approval.")
+        Enrollment.status.in_(("active", "completed", "handed", "replied", "stopped"))).values(
+        status="ready", path=[], outcome="", note="", attempts=0, run_at=utcnow()))
+    campaign.status = "preparing" if await prepare.queue_writing(db, campaign) else "review"
+    log(db, campaign, "ready", "Back to the start. The emails are waiting for your approval."
+        if campaign.status == "review" else "Back to the start. A few emails have to be written first.")
+    await db.commit()
+    return await _one(db, campaign)
+
+
+async def _writing(db, campaign: Campaign) -> bool:
+    return bool(await db.scalar(select(Enrollment.id).where(
+        Enrollment.campaign_id == campaign.id, Enrollment.write_at.is_not(None)).limit(1)))
+
+
+@router.put("/{campaign_id}/workflow")
+async def change_workflow(campaign_id: int, body: Workflow, ws: CurrentWorkspace, db: Db) -> dict:
+    """Change what the campaign does, before it starts or while it is paused.
+
+    Leads who are halfway carry on from where they are. If their step is gone, they go to the one after it.
+    """
+    campaign = await owned(db, Campaign, campaign_id, ws)
+    if campaign.status not in ("review", "paused"):
+        raise HTTPException(409, "Pause the campaign first." if campaign.status == "running"
+                            else "The workflow cannot be changed right now.")
+    if await db.scalar(select(Message.id).where(
+            Message.campaign_id == campaign.id, Message.kind == "sequence", Message.status == "sending").limit(1)):
+        raise HTTPException(409, "An email is going out at this very moment. Please try again in a few seconds.")
+    try:
+        steps = flow.tidy(body.steps)
+    except flow.WorkflowProblem as exc:
+        raise HTTPException(400, str(exc)) from exc
+    before, campaign.workflow = campaign.workflow, steps
+    if before == steps:
+        return await _one(db, campaign)
+    hours = {s["id"]: s.get("hours", 0) for s in before}
+    now = {s["id"]: s for s in steps}
+    for row, lead in (await db.execute(select(Enrollment, Lead).join(Lead, Lead.id == Enrollment.lead_id).where(
+            Enrollment.campaign_id == campaign.id, Enrollment.status == "active"))).all():
+        at = row.path[-1] if row.path else None
+        if at in now and now[at]["type"] == "wait":
+            row.run_at += send.waiting_time(campaign, now[at]["hours"] - hours[at])
+        elif at and at not in now:
+            await send.enter(db, campaign, row, lead, flow.after(before, at, set(now)))
+            await db.refresh(row)
+    count = await prepare.queue_writing(db, campaign)
+    if count and campaign.status == "review":
+        campaign.status = "preparing"
+    log(db, campaign, "changed", "You changed the workflow. " + (
+        f"I am writing new emails for {count} lead{'' if count == 1 else 's'}." if count
+        else "The emails stay as they are."))
     await db.commit()
     return await _one(db, campaign)
 
@@ -321,24 +418,19 @@ async def instruct(campaign_id: int, body: Request, ws: CurrentWorkspace, db: Db
     await db.refresh(campaign)
     if campaign.status != "review":
         raise HTTPException(409, "The campaign was approved in the meantime.")
-    everyone = changes.rewrite_everyone
-    if changes.plan:
-        plan = writer.clean_plan([p.model_dump() for p in changes.plan])
-        everyone = everyone or [p["purpose"] for p in plan] != [p["purpose"] for p in campaign.plan]
-        campaign.plan = plan
+    if changes.workflow:
+        try:
+            campaign.workflow = flow.tidy(changes.workflow, repair=True)
+        except flow.WorkflowProblem as exc:
+            raise HTTPException(400, f"I could not change the workflow like that. {exc}") from exc
     if changes.guidance:
         campaign.guidance = f"{campaign.guidance}\n{changes.guidance}".strip()[-3000:]
     for i in set(changes.skip_ids) & set(rows):
         rows[i][0].status, rows[i][0].note = "skipped", "Left out at your request"
     for i in set(changes.include_ids) & set(rows):
         rows[i][0].status, rows[i][0].note = "ready", ""
-    redo = [e for i, (e, _) in rows.items() if e.status == "ready" and (everyone or i in changes.rewrite_ids)]
-    # Leads left out keep their old emails, which no longer match a changed plan: rewrite those too if it changed
-    if everyone:
-        redo += [e for e, _ in rows.values() if e.status == "skipped" and changes.plan]
-    for row in redo:
-        row.status, row.run_at, row.attempts = "preparing", utcnow(), 0
-    if redo:
+    await db.flush()
+    if await prepare.queue_writing(db, campaign, rows if changes.rewrite_everyone else changes.rewrite_ids):
         campaign.status = "preparing"
     log(db, campaign, "asked", f"You: {body.text}")
     log(db, campaign, "changed", changes.answer)

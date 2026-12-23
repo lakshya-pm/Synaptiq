@@ -44,16 +44,29 @@ adds research about each company.
 | Step | How it works |
 | --- | --- |
 | Reads the file | Finds the columns in any order and under any heading, in `.xlsx` or `.csv`. Unknown columns become notes for writing. Repeats, broken addresses and people who opted out are left out, and it says how many. |
-| Plans | Decides how many emails to send and how far apart, from what you asked for in plain words. |
+| Designs the workflow | A graph of emails, waits, questions such as "did they open it?" or "is this a founder?", and handovers to a person, made for this file and offer. |
 | Researches and judges | Looks for one recent, sourced fact about the company. Suggests leaving out people the offer cannot help. |
-| Writes | The whole sequence for each person. Drafts with an unfilled placeholder are thrown away. |
-| Asks once | You can read and edit any email, or say "make them shorter" and it rewrites them. |
+| Writes | Every email on every path the person could take. Drafts with an unfilled placeholder are thrown away. |
+| Asks once | You can change the workflow on the canvas, edit any email, or say "make them shorter" and it rewrites them. |
 | Sends | From your mailbox, in your working hours, with varied pauses and a daily limit. |
-| Handles replies | Stops the sequence, works out what they mean, and answers or asks you. |
+| Handles replies | Takes them out of the workflow, works out what they mean, and answers or asks you. |
 
 | | |
 | --- | --- |
 | ![Results of a campaign with the agent's diary](docs/images/results.png) | ![A reply that needs a person](docs/images/inbox.png) |
+
+## The workflow is what runs
+
+![The workflow of a running campaign, with the number of people at each step](docs/images/workflow.png)
+
+The agent draws a directed graph for each file, and that graph is the only description of the campaign: writing, sending,
+the canvas and the approval all read it. During a campaign you see how many people are at each step and which way they
+went. Pause, change a step, and only the emails that no longer match are written again. Everyone who is halfway carries on
+from where they are.
+
+Before a workflow is saved, code checks that it can run: no circles, no step that leads nowhere, at least a day between two
+emails, at most five emails for one person, and no "did they open it?" before anyone had time to. If the AI designs one that
+fails, small mistakes are repaired and larger ones go back to it once. Without AI there is a sensible default.
 
 ## How it is built
 
@@ -70,8 +83,9 @@ flowchart LR
 
 Some decisions worth knowing about:
 
-- **The queue is a table.** Each lead in a campaign is a row with a `run_at` time and a lock. Workers claim rows with a
-  conditional `UPDATE`, so two of them never take the same lead, and a crash or deploy loses nothing.
+- **The queue is a table.** Each lead in a campaign is a row with its path through the workflow, a `run_at` time and a
+  lock. Workers claim rows with a conditional `UPDATE`, so two of them never take the same lead, and a crash or deploy
+  loses nothing.
 - **An email goes out at most once.** It is saved as `sending` before it leaves. If the process dies in between, the
   customer is told that it may or may not have arrived. It is not sent again.
 - **Safety is in code, not in the prompt.** Opt-outs are recognised by rules, without AI. An automatic answer containing a
@@ -92,7 +106,7 @@ app/, components/, lib/        Next.js pages and components
 app/api/[...path]/route.ts     Proxy to the API
 chronoreach-backend/app/
   agent/                       prepare, send, replies, simulate, and the queue they share
-  services/                    writer (prompts), llm, mailbox, spreadsheet import, wording checks
+  services/                    workflow (the graph), writer (prompts), llm, mailbox, spreadsheet import, wording checks
   api/                         HTTP endpoints
   worker.py                    The loop that drives the agent
 e2e/                           Whole campaigns in a real browser

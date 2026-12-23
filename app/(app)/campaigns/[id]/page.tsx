@@ -11,6 +11,7 @@ import { campaignStatus } from "@/components/campaign/labels";
 import { LeadList } from "@/components/campaign/lead-list";
 import { LeadSheet } from "@/components/campaign/lead-sheet";
 import { Results } from "@/components/campaign/results";
+import { Workflow } from "@/components/campaign/workflow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -23,7 +24,7 @@ import type { CampaignDetail } from "@/lib/types";
 
 /** While the agent works the page follows along. A real campaign takes days, so that one is checked less often. */
 const pace = (c: CampaignDetail) =>
-  c.status === "preparing" || (c.status === "running" && c.simulated) ? 1_500 : 10_000;
+  c.status === "preparing" || c.stats.preparing > 0 || (c.status === "running" && c.simulated) ? 1_500 : 10_000;
 
 export default function CampaignPage() {
   const { id } = useParams<{ id: string }>();
@@ -84,7 +85,7 @@ export default function CampaignPage() {
             </Button>
           )}
           {campaign.status === "paused" && (
-            <Button onClick={() => act("resume")} disabled={busy}>
+            <Button onClick={() => act("resume")} disabled={busy || campaign.stats.preparing > 0}>
               <Play /> Resume
             </Button>
           )}
@@ -112,6 +113,12 @@ export default function CampaignPage() {
           {campaign.status === "paused" && campaign.pause_reason && (
             <Notice tone="bad">I stopped because of a problem: {campaign.pause_reason}</Notice>
           )}
+          {campaign.status === "paused" && campaign.stats.preparing > 0 && (
+            <Notice>
+              I am writing new emails for {count(campaign.stats.preparing, "lead")}. You can read them below and resume when
+              I am done.
+            </Notice>
+          )}
           {campaign.status === "preparing" && <Preparing campaign={campaign} busy={busy} onAskFirst={() => act("ask-first")} />}
           {campaign.status === "review" && (
             <Approval
@@ -125,6 +132,7 @@ export default function CampaignPage() {
           {["running", "paused", "completed"].includes(campaign.status) && (
             <Results campaign={campaign} busy={busy} onAgain={startOver} />
           )}
+          <Workflow campaign={campaign} busy={busy} onPause={() => act("pause")} onChange={refresh} />
           <LeadList campaign={campaign} onOpen={setOpen} />
         </div>
         <Diary campaign={campaign} onChange={refresh} onOpenLead={(leadId) => {
@@ -147,7 +155,7 @@ function Preparing({ campaign, busy, onAskFirst }: PreparingProps) {
   return (
     <Card aria-live="polite">
       <h2 className="font-semibold">
-        {campaign.plan ? `Working on lead ${Math.min(done + 1, leads)} of ${leads}` : "Planning the emails"}
+        {campaign.workflow ? `Working on lead ${Math.min(done + 1, leads)} of ${leads}` : "Designing the workflow"}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         I look at who each person is, decide whether they fit, and write their emails. You can leave this page.{" "}

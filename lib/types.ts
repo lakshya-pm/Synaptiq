@@ -14,10 +14,28 @@ export type Me = {
 };
 
 export type Stats = Record<
-  | "leads" | "preparing" | "ready" | "skipped" | "active" | "failed" | "contacted" | "sent" | "opened" | "replied"
+  | "leads" | "preparing" | "ready" | "skipped" | "active" | "handed" | "failed" | "contacted" | "sent" | "opened" | "replied"
   | "interested" | "unsubscribed" | "needs_you",
   number
 >;
+
+/** One step of the workflow. Which fields count depends on the type. "end" means the path stops there. */
+export type Step = {
+  id: string;
+  type: "email" | "wait" | "check" | "person";
+  purpose?: string;
+  hours?: number;
+  check?: "opened" | "good_fit" | "mentions";
+  words?: string[];
+  next?: string;
+  yes?: string;
+  no?: string;
+};
+
+export type Progress = {
+  steps: Record<string, { been: number; here: number; sent: number; opened: number; replied: number }>;
+  links: { from: string; to: string; count: number }[];
+};
 
 export type Campaign = {
   id: number;
@@ -26,7 +44,9 @@ export type Campaign = {
   pause_reason: string;
   simulated: boolean;
   brief: string;
-  plan: { wait_hours: number; purpose: string }[] | null;
+  workflow: Step[] | null;
+  /** The most one person can go through. */
+  most: { emails: number; days: number } | null;
   auto_reply: boolean;
   autopilot: "" | "practice" | "live";
   created_at: string;
@@ -43,8 +63,11 @@ export type CampaignLead = {
   email: string;
   company: string;
   title: string;
-  status: "preparing" | "ready" | "active" | "skipped" | "completed" | "replied" | "stopped" | "failed";
-  step: number;
+  status: "preparing" | "ready" | "active" | "skipped" | "completed" | "handed" | "replied" | "stopped" | "failed";
+  /** The workflow step they are at, or null before the start. */
+  at: string | null;
+  emails: number;
+  writing: boolean;
   fit: "" | "high" | "medium" | "low";
   fit_reason: string;
   outcome: Outcome;
@@ -52,7 +75,7 @@ export type CampaignLead = {
   next_at: string | null;
 };
 
-export type CampaignDetail = Campaign & { leads: CampaignLead[] };
+export type CampaignDetail = Campaign & { leads: CampaignLead[]; progress: Progress };
 
 export type DiaryEntry = { id: number; type: string; text: string; lead_id: number | null; at: string };
 
@@ -73,7 +96,6 @@ export type Message = {
   id: number;
   direction: "in" | "out";
   kind: "sequence" | "reply";
-  step: number;
   status: "draft" | "approved" | "sending" | "sent" | "failed" | "rejected" | "received";
   source: string;
   subject: string;
@@ -84,6 +106,8 @@ export type Message = {
   created_at: string;
   sent_at: string | null;
   warnings?: string[];
+  /** For emails of the workflow: when it goes out, in words. */
+  when?: string;
 };
 
 export type LeadWork = {

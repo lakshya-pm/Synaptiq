@@ -8,6 +8,7 @@ import { Card, Field } from "@/components/ui/card";
 import { Confirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { Select } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { useAction, useMe } from "@/lib/hooks";
 import type { Settings } from "@/lib/types";
@@ -81,16 +82,15 @@ export function MailboxSettings({ settings, demo, onSaved }: Props) {
           }}
         >
           <Field label="Email service" htmlFor="provider">
-            <select
+            <Select
               id="provider"
               name="provider"
               value={provider}
               onChange={(event) => setProvider(event.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm"
             >
               <option value="gmail">Gmail or Google Workspace</option>
               <option value="other">Another service (SMTP and IMAP)</option>
-            </select>
+            </Select>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Email address" htmlFor="mail-email">

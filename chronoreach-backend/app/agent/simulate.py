@@ -9,7 +9,7 @@ from app.db import SessionLocal
 from app.models import Campaign, Enrollment, Lead, Message, Workspace, utcnow
 from app.services.mailbox import Header, Incoming
 
-# (which email they answer, how). Leads take these in turn, so every simulation shows a mix.
+# (how many emails they had before the one they answer, how). Leads take these in turn, so every simulation shows a mix.
 SCRIPT: list[tuple[int, str] | None] = [
     (0, "interested"), None, (0, "question"), (1, "not_now"), None, (0, "unsubscribe"), (1, "interested"),
     (0, "not_interested"), None, (1, "wrong_person"),
@@ -24,7 +24,7 @@ ANSWERS = {
 }
 
 
-async def after_send(db: AsyncSession, campaign: Campaign, row: Enrollment, msg: Message) -> None:
+async def after_send(db: AsyncSession, campaign: Campaign, row: Enrollment, msg: Message, emails_before: int) -> None:
     if not campaign.simulated:
         return
     place = await db.scalar(select(func.count(Enrollment.id)).where(
@@ -32,7 +32,7 @@ async def after_send(db: AsyncSession, campaign: Campaign, row: Enrollment, msg:
     planned = SCRIPT[place % len(SCRIPT)]
     if planned or place % 4:  # most of them open it
         msg.open_count = 1
-    if planned and planned[0] == row.step:
+    if planned and planned[0] == emails_before:
         msg.sim_reply = planned[1]
         msg.sim_reply_at = utcnow() + dt.timedelta(seconds=get_settings().simulated_day_seconds * 0.6)
 
