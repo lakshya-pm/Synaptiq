@@ -2,9 +2,9 @@
 
 **Upload a spreadsheet of leads. One AI agent does the outreach.**
 
-It cleans the file, researches each person, decides who fits, writes every email and stops for a single approval. Then it
-sends from your own mailbox, follows up, and answers the replies it is sure about. The rest it brings to you. Switch on
-autopilot and it skips the approval too: upload a file, and the next thing you see is replies.
+Give it an Excel or CSV file and a sentence about what you sell. The agent cleans the file, designs a workflow for it,
+decides who fits, writes every email and stops for a single approval. Then it sends, follows up, answers the replies it is
+sure about and brings you the rest. On autopilot it skips the approval too.
 
 [![A practice run: upload a file, watch leads move through the workflow, change it halfway, answer a reply](docs/images/demo.gif)](docs/demo.mp4)
 
@@ -12,12 +12,49 @@ autopilot and it skips the approval too: upload a file, and the next thing you s
 
 [![CI](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml/badge.svg)](https://github.com/lakshya-pm/Synaptiq/actions/workflows/ci.yml)
 
-## Try it
+[What it does](#what-it-does) · [The workflow](#the-workflow-is-what-runs) · [Run it](#run-it) ·
+[How it is built](#how-it-is-built) · [Tests](#tests) · [Deploy](#deploy) · [Status](#status)
 
-The demo needs no account and no keys. It comes with a sample Excel file. Nothing is sent: a day of waiting passes in five
-seconds, and the made-up leads write back.
+## What it does
+
+1. **Reads your file.** Columns can be in any order and under any heading. Repeats, broken addresses and people who opted
+   out are left out, and it says how many. Columns it does not know become notes for writing.
+2. **Designs a workflow.** Emails, waits, questions such as "did they open it?" and handovers to a person, for this file
+   and this offer.
+3. **Studies each person.** It looks for one recent, sourced fact about their company and suggests who to leave out.
+4. **Writes every email** on every path a person could take. You can edit any of them, or say "make them shorter".
+5. **Asks you once.** Read, change, approve. Or start with a practice run, in which nothing is sent and a day passes in
+   seconds.
+6. **Sends from your own mailbox,** in your working hours, with varied pauses and a daily limit.
+7. **Handles replies.** It works out what people mean, answers when it is sure, and asks you when it is not.
+
+![The agent has prepared a campaign and asks for approval](docs/images/approval.png)
+
+## The workflow is what runs
+
+![The workflow of a running campaign, with the number of people at each step](docs/images/workflow.png)
+
+The agent draws a directed graph for each file, and that graph is the only description of the campaign: writing, sending,
+the canvas and the approval all read it. During a campaign you see how many people are at each step and which way they
+went. Pause, change a step, and only the emails that no longer match are written again. Everyone who is halfway carries on
+from where they are.
+
+Before a workflow is saved, code checks that it can run: no circles, no step that leads nowhere, at least a day between two
+emails, at most five emails for one person, and no "did they open it?" before anyone had time to. If the AI designs one that
+fails, small mistakes are repaired and larger ones go back to it once. Without AI there is a sensible default.
+
+| Results and the agent's diary | A reply that needs a person |
+| --- | --- |
+| ![Results of a campaign with the agent's diary](docs/images/results.png) | ![A reply that needs a person](docs/images/inbox.png) |
+
+## Run it
+
+The demo needs no account and no keys, and it comes with a sample Excel file. No real email is sent, and the made-up leads
+write back.
 
 ```bash
+git clone https://github.com/lakshya-pm/Synaptiq.git
+cd Synaptiq
 docker compose up --build     # then open http://localhost:3000
 ```
 
@@ -38,39 +75,8 @@ npm run dev
 
 </details>
 
-To get AI-written emails instead of a template, copy `.env.example` to `.env` and add a Gemini or Groq key. A Tavily key
-adds research about each company.
-
-## What the agent does
-
-| Step | How it works |
-| --- | --- |
-| Reads the file | Finds the columns in any order and under any heading, in `.xlsx` or `.csv`. Unknown columns become notes for writing. Repeats, broken addresses and people who opted out are left out, and it says how many. |
-| Designs the workflow | A graph of emails, waits, questions such as "did they open it?" or "is this a founder?", and handovers to a person, made for this file and offer. |
-| Researches and judges | Looks for one recent, sourced fact about the company. Suggests leaving out people the offer cannot help. |
-| Writes | Every email on every path the person could take. Drafts with an unfilled placeholder are thrown away. |
-| Asks once | You can change the workflow on the canvas, edit any email, or say "make them shorter" and it rewrites them. |
-| Sends | From your mailbox, in your working hours, with varied pauses and a daily limit. |
-| Handles replies | Takes them out of the workflow, works out what they mean, and answers or asks you. |
-
-![The agent has prepared a campaign and asks for approval](docs/images/approval.png)
-
-| | |
-| --- | --- |
-| ![Results of a campaign with the agent's diary](docs/images/results.png) | ![A reply that needs a person](docs/images/inbox.png) |
-
-## The workflow is what runs
-
-![The workflow of a running campaign, with the number of people at each step](docs/images/workflow.png)
-
-The agent draws a directed graph for each file, and that graph is the only description of the campaign: writing, sending,
-the canvas and the approval all read it. During a campaign you see how many people are at each step and which way they
-went. Pause, change a step, and only the emails that no longer match are written again. Everyone who is halfway carries on
-from where they are.
-
-Before a workflow is saved, code checks that it can run: no circles, no step that leads nowhere, at least a day between two
-emails, at most five emails for one person, and no "did they open it?" before anyone had time to. If the AI designs one that
-fails, small mistakes are repaired and larger ones go back to it once. Without AI there is a sensible default.
+Without an AI key the agent uses a standard workflow and template emails. For AI-designed workflows and AI-written emails, copy
+`.env.example` to `.env` and add a Gemini or Groq key. A Tavily key adds research about each company.
 
 ## How it is built
 
@@ -84,6 +90,15 @@ flowchart LR
   W --> T[Tavily research]
   W --> M[Customer's mailbox: SMTP and IMAP]
 ```
+
+| Part | Built with |
+| --- | --- |
+| Web app | Next.js 16, React 19, TypeScript, Tailwind CSS 4, Radix UI. The canvas is SVG and HTML, laid out by dagre. |
+| API and agent | Python, FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic |
+| Data | Postgres in production, SQLite on your computer |
+| AI and research | Gemini first, Groq when it fails, Tavily for company news |
+| Email | SMTP and IMAP, from the customer's own mailbox |
+| Checks | pytest, Playwright, GitHub Actions, Docker |
 
 Some decisions worth knowing about:
 
@@ -124,8 +139,8 @@ npm run lint && npm run typecheck
 npm run build && npm run e2e                          # from an Excel file to answered replies, in Chrome
 ```
 
-CI also runs the backend tests on Postgres, checks that migrations match the models, scans dependencies and starts the
-Docker images.
+There are over 100 backend tests and six runs through the product in a real browser. CI also runs the backend tests on
+Postgres, checks that migrations match the models, scans dependencies and starts the Docker images.
 
 ## Deploy
 
@@ -135,3 +150,12 @@ open mail connections and go to sleep when nobody visits. Then set `OUTBOUND_ENA
 
 All settings are listed in [.env.example](.env.example). If password reset emails are not set up, create a link with
 `python manage.py reset-link someone@example.com`.
+
+## Status
+
+Whole campaigns are tested in simulation and against a local mail server. It has not yet run a campaign for a real customer,
+and there is no billing.
+
+## Author
+
+**Lakshya Paliwal**, [@lakshya-pm](https://github.com/lakshya-pm)
